@@ -1,7 +1,26 @@
-# The screen shown while starting, restarting and shutting down.
-#
-# To use your own picture, replace logo.png (a PNG, see-through background works
-# best). It shows at its real size on a 1080p screen and scales with other ones.
+
+TEXT = "Zack OS Loading...";
+TEXT_SIZE = 30;                         # on a 1080p screen
+TEXT_RED = 1; TEXT_GREEN = 1; TEXT_BLUE = 1;    # each from 0 to 1
+
+# The smaller line below it says what the computer is doing. The name on the left
+# is the part of the system that has just started; change only the words on the
+# right. A step that a computer doesn't have is skipped. Keep them in this order.
+fun step(part, says) {
+    global.steps[global.step_count].part = part;
+    global.steps[global.step_count].says = says;
+    global.step_count++;
+}
+step_count = 0;
+step("", "Starting up");
+step("systemd-journald.service", "Opening your files");
+step("systemd-udevd.service", "Finding your hardware");
+step("dbus.service", "Starting the essentials");
+step("NetworkManager.service", "Getting Wi-Fi ready");
+step("systemd-user-sessions.service", "Loading your desktop");
+SHUTTING_DOWN = "Shutting down";
+RESTARTING = "Restarting";
+STEP_SIZE = 19;                         # on a 1080p screen
 
 # Background colour, as red, green, blue from 0 to 1. Keep it the same as
 # /usr/share/mydistro/boot-background.png, which fills the screen just before this.
@@ -9,7 +28,9 @@ Window.SetBackgroundTopColor(0.051, 0.075, 0.102);
 Window.SetBackgroundBottomColor(0.051, 0.075, 0.102);
 
 LOGO_Y = 0.42;          # middle of the picture, as a share of the screen height
-SPINNER_Y = 0.80;
+TEXT_Y = 0.735;
+STEP_Y = 0.785;
+SPINNER_Y = 0.865;
 SPINNER_SIZE = 64;      # on a 1080p screen
 TURN = 60;              # screen updates for one turn; there are 50 a second
 
@@ -34,6 +55,35 @@ picture = picture.Scale(Math.Int(picture.GetWidth() * size), Math.Int(picture.Ge
 logo = Sprite();
 place(logo, picture, LOGO_Y);
 
+# --- Words ---
+words = Sprite();
+if (TEXT != "")
+    place(words, Image.Text(TEXT, TEXT_RED, TEXT_GREEN, TEXT_BLUE, 1, "Sans " + Math.Int(Math.Max(TEXT_SIZE * scale, 14))), TEXT_Y);
+
+# --- What it's doing ---
+doing = Sprite();
+font = "Sans " + Math.Int(Math.Max(STEP_SIZE * scale, 11));
+reached = 0;        # the latest step that has started
+showing = -1;
+shown_for = 1000;   # screen updates since the line last changed
+
+fun show_step() {
+    global.shown_for++;
+    # Leave each line up long enough to read
+    if (reached == showing || shown_for < 35) return;
+    global.showing = reached;
+    global.shown_for = 0;
+    says = steps[reached].says;
+    if (Plymouth.GetMode() == "shutdown") says = SHUTTING_DOWN;
+    if (Plymouth.GetMode() == "reboot") says = RESTARTING;
+    place(doing, Image.Text(says, 0.7, 0.74, 0.8, 1, font), STEP_Y);
+}
+fun started(part) {
+    for (i = reached + 1; i < step_count; i++)
+        if (steps[i].part == part) global.reached = i;
+}
+Plymouth.SetUpdateStatusFunction(started);
+
 # --- Spinning ring ---
 size = Math.Int(Math.Max(SPINNER_SIZE * scale, 36));
 ring = Image("spinner.png").Scale(size, size);
@@ -46,13 +96,14 @@ frame = 0;
 fun refresh() {
     global.frame = (global.frame + 1) % TURN;
     spinner.SetImage(frames[global.frame]);
+    show_step();
 }
 Plymouth.SetRefreshFunction(refresh);
 
 # --- Messages, such as a disk check ---
 note = Sprite();
 fun show_message(text) {
-    place(note, Image.Text(text, 0.75, 0.78, 0.82), 0.91);
+    place(note, Image.Text(text, 0.75, 0.78, 0.82), 0.94);
     note.SetOpacity(1);
 }
 fun hide_message(text) {
@@ -70,21 +121,25 @@ most_dots = 20;
 
 fun show_password(prompt, count) {
     spinner.SetOpacity(0);
-    place(question, Image.Text(prompt, 1, 1, 1), 0.69);
-    place(box, box_image, 0.76);
+    words.SetOpacity(0);
+    doing.SetOpacity(0);
+    place(question, Image.Text(prompt, 1, 1, 1), 0.74);
+    place(box, box_image, 0.81);
     question.SetOpacity(1);
     box.SetOpacity(1);
     if (count > most_dots) count = most_dots;
     start = left + (width - count * 18) / 2 + 3;
     for (i = 0; i < most_dots; i++) {
         if (!dots[i]) dots[i] = Sprite(dot_image);
-        dots[i].SetPosition(Math.Int(start + i * 18), Math.Int(top + height * 0.76 - 6), 2);
+        dots[i].SetPosition(Math.Int(start + i * 18), Math.Int(top + height * 0.81 - 6), 2);
         dots[i].SetOpacity(i < count);
     }
     global.dots = dots;
 }
 fun show_normal() {
     spinner.SetOpacity(1);
+    words.SetOpacity(1);
+    doing.SetOpacity(1);
     question.SetOpacity(0);
     box.SetOpacity(0);
     for (i = 0; dots[i]; i++)

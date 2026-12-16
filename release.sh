@@ -18,6 +18,14 @@ fi
 [ -f updates/signing-key.asc ] || { echo "Run this once first: bash updates/setup.sh"; exit 1; }
 [ "$(git branch --show-current)" = main ] || { echo "Switch to the main branch first."; exit 1; }
 
+# A JPG renamed to .png looks fine in Windows, but the boot screen can't read it
+while IFS= read -r picture; do
+    if [ "$(head -c 4 "$picture" | tail -c 3)" != PNG ]; then
+        echo "$picture isn't a real PNG. Open it in Paint and use File > Save as > PNG picture."
+        exit 1
+    fi
+done < <(find updates/files -name '*.png')
+
 echo "These changes will go to every device as version $new:"
 git status --short
 read -rp "Send it? [y/N] " ok

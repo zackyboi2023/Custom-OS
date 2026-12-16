@@ -1,1 +1,1 @@
-Boot screen, and new apps appear on the desktop
+Text and progress on the boot screen
