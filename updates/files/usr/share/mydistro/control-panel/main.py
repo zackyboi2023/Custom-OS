@@ -43,7 +43,7 @@ def installed(entries):
 # Pages with their own file: (key, title, icon, words that find them in a search)
 OWN_PAGES = [
     ("updates", "Updates", "system-software-update", "updates upgrade patch version security install"),
-    ("wifi", "Wi-Fi", "network-wireless", "wifi wi-fi wireless internet network connect password online"),
+    ("wifi", "Wi-Fi", "network-wireless", "wifi wi-fi wireless internet network connect password online dns google cloudflare"),
     ("accounts", "Accounts", "system-users", "accounts users people family password add remove administrator"),
     ("time", "Date and time", "preferences-system-time", "date time clock timezone"),
     ("about", "About", "computer", "about version memory storage processor name computer specs"),

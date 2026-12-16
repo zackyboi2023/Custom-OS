@@ -6,6 +6,7 @@ import gi
 gi.require_version("NM", "1.0")
 from gi.repository import GLib, Gtk, NM  # noqa: E402
 
+from nameservers import DnsCard  # noqa: E402
 from widgets import card, label, row  # noqa: E402
 
 STATE = NM.ActiveConnectionState
@@ -44,6 +45,8 @@ class WifiPage(Gtk.Box):
         words.pack_start(self.detail, False, False, 0)
         self.icon = Gtk.Image(pixel_size=48)
         self.pack_start(card(row(self.icon, words, self.switch)), False, False, 0)
+        self.dns = DnsCard()
+        self.pack_start(self.dns, False, False, 0)
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.pack_start(self.list, False, False, 0)
 
@@ -138,6 +141,7 @@ class WifiPage(Gtk.Box):
         self.detail.set_text(look[2])
         self.detail.set_visible(bool(look[2]))
 
+        self.dns.show_for(self.client, self.device if joined else None)
         networks = self.networks() if on and self.device else []
         self.draw_list(networks, current, joined, on)
 
