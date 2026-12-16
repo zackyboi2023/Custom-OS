@@ -1,0 +1,5 @@
+# Keep Linux line endings even when edited on Windows; scripts and
+# package lists break with Windows ones.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

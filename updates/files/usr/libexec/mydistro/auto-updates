@@ -1,0 +1,10 @@
+#!/bin/sh
+# auto-updates on|off   (run as root through pkexec by the Control Panel)
+set -e
+conf=/etc/apt/apt.conf.d/99mydistro-auto-updates-off
+case "$1" in
+    on)  rm -f "$conf" ;;
+    off) echo 'APT::Periodic::Unattended-Upgrade "0";  // set in the Control Panel' > "$conf"
+         chmod 644 "$conf" ;;
+    *)   echo "Usage: auto-updates on|off" >&2; exit 2 ;;
+esac

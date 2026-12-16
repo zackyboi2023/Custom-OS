@@ -1,6 +1,6 @@
 
-  Welcome to MyDistro 0.2.0
+  Welcome to @NAME@.
 
-  Live session. Wi-Fi: click the network icon in the panel.
-  Audio: pavucontrol (or the speaker icon). Browser: Firefox ESR.
+  Install apps:   Software, in the menu  (or: sudo apt install <name>)
+  Update:         Control Panel, in the menu  (or: sudo apt update && sudo apt upgrade)
 

@@ -1,0 +1,4 @@
+# Desktop defaults live in the mydistro-desktop package, so an update reaches
+# every user. Anything a user has changed themselves still wins.
+XDG_CONFIG_DIRS="/usr/share/mydistro/xdg:${XDG_CONFIG_DIRS:-/etc/xdg}"
+export XDG_CONFIG_DIRS

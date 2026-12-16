@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ]; then
+    update-alternatives --remove desktop-background /usr/share/backgrounds/mydistro/default.jpg
+    dpkg-divert --package mydistro-desktop --remove --no-rename \
+        --divert /usr/lib/os-release.debian /usr/lib/os-release >/dev/null
+    mv /usr/lib/os-release.debian /usr/lib/os-release
+    rm -f /etc/apt/apt.conf.d/99mydistro-auto-updates-off
+fi

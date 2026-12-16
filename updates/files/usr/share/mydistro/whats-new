@@ -1,0 +1,12 @@
+#!/bin/sh
+# Runs at login. If the OS was updated since last time, says what changed.
+. /etc/os-release
+seen="${XDG_STATE_HOME:-$HOME/.local/state}/mydistro-version"
+last="$(cat "$seen" 2>/dev/null || true)"
+[ "$last" = "$VERSION_ID" ] && exit 0
+mkdir -p "$(dirname "$seen")"
+echo "$VERSION_ID" > "$seen"
+[ -n "$last" ] || exit 0        # first login: nothing to announce
+sleep 5                         # let the desktop finish loading
+notify-send -i /usr/share/pixmaps/mydistro.png "Updated to $PRETTY_NAME" \
+    "$(cat /usr/share/mydistro/whats-new.txt)"

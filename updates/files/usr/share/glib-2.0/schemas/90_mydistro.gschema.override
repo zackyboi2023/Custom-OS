@@ -1,0 +1,5 @@
+# Makes newer apps (Software, for example) follow the dark theme.
+[org.gnome.desktop.interface]
+color-scheme='prefer-dark'
+gtk-theme='Arc-Dark'
+icon-theme='Papirus-Dark'

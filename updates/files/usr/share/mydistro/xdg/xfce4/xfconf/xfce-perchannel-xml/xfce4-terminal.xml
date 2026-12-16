@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Colours carried over from the original kitty.conf. -->
+<channel name="xfce4-terminal" version="1.0">
+  <property name="font-name" type="string" value="JetBrains Mono 11"/>
+  <property name="font-use-system" type="bool" value="false"/>
+  <property name="color-background" type="string" value="#1a1b26"/>
+  <property name="color-foreground" type="string" value="#c0caf5"/>
+  <property name="color-cursor" type="string" value="#1793d0"/>
+  <property name="color-cursor-use-default" type="bool" value="false"/>
+  <property name="color-palette" type="string" value="#15161e;#f7768e;#9ece6a;#e0af68;#7aa2f7;#bb9af7;#7dcfff;#a9b1d6;#414868;#f7768e;#9ece6a;#e0af68;#7aa2f7;#bb9af7;#7dcfff;#c0caf5"/>
+  <property name="misc-default-geometry" type="string" value="100x28"/>
+  <property name="misc-menubar-default" type="bool" value="false"/>
+  <property name="scrolling-lines" type="uint" value="10000"/>
+</channel>

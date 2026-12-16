@@ -1,0 +1,8 @@
+[Unit]
+Description=Check for updates (started from the Control Panel)
+
+[Service]
+Type=oneshot
+RuntimeDirectory=mydistro
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/libexec/mydistro/update-worker check

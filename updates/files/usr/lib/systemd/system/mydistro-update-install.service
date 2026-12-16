@@ -1,0 +1,9 @@
+[Unit]
+Description=Install updates (started from the Control Panel)
+
+[Service]
+Type=oneshot
+RuntimeDirectory=mydistro
+RuntimeDirectoryPreserve=yes
+# Runs apart from the Control Panel window, so closing it can't interrupt this.
+ExecStart=/usr/bin/systemd-inhibit --what=shutdown:sleep --who="Updates" --why="Updates are being installed" /usr/libexec/mydistro/update-worker install

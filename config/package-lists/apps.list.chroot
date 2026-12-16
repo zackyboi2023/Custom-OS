@@ -1,0 +1,33 @@
+# Everyday apps. Add or remove freely, one package per line.
+
+# --- Find and install more apps ---
+gnome-software
+
+# --- Open common files ---
+mousepad              # text
+ristretto             # pictures
+atril                 # PDFs
+vlc                   # video and music
+
+# --- Archives (the right-click "Extract here" menu needs these) ---
+xarchiver
+zip
+unzip
+7zip
+unrar-free
+
+# --- Small tools ---
+galculator
+xfce4-screenshooter
+xfce4-taskmanager
+gnome-disk-utility
+
+# --- Printers and scanners ---
+cups
+system-config-printer
+simple-scan
+ipp-usb
+
+# --- British English (swap these if you change the language in region.conf) ---
+firefox-esr-l10n-en-gb
+hunspell-en-gb

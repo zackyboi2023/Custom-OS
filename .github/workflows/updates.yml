@@ -1,0 +1,87 @@
+# Every push: build the update and test it on a clean Debian 13.
+# If the version went up as well: publish it to all devices.
+name: Updates
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency: updates
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -qy apt-utils dpkg-dev gnupg xz-utils
+          bash updates/build-deb.sh
+
+      - name: Check package names
+        run: bash check-packages.sh
+
+      - name: Is this a new version?
+        id: version
+        run: |
+          url="$(sed -n 's/^URIs: *//p' updates/mydistro.sources)"
+          new="$(dpkg-deb -f dist/mydistro-desktop_*.deb Version)"
+          code="$(curl -sL -o live -w '%{http_code}' "$url/dists/stable/main/binary-amd64/Packages")"
+          case "$code" in
+            200) old="$(sed -n 's/^Version: //p' live)"
+                 curl -fsSL -o dist/previous.deb "$url/pool/mydistro-desktop_${old}_all.deb" ;;
+            404) old=0 ;;   # nothing published yet
+            *)   echo "Could not read the update site (HTTP $code)"; exit 1 ;;
+          esac
+          echo "Published: $old   This push: $new"
+          if [ ! -f updates/signing-key.asc ]; then
+            echo "::notice::Not publishing: run updates/setup.sh first"
+          elif dpkg --compare-versions "$new" gt "$old"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test installing and updating on Debian 13
+        run: |
+          docker run --rm -v "$PWD:/src:ro" debian:trixie bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -q
+            if [ -f /src/dist/previous.deb ]; then apt-get install -qy /src/dist/previous.deb; fi
+            apt-get install -qy --allow-downgrades /src/dist/mydistro-desktop_*.deb
+            dpkg --audit
+            grep -q "^ID=mydistro" /etc/os-release
+            apt-config dump | grep -q "origin=MyDistro"
+            PYTHONPYCACHEPREFIX=/tmp python3 -m py_compile /usr/share/mydistro/control-panel/*.py /usr/libexec/mydistro/update-worker
+          '
+
+      - name: Sign
+        if: steps.version.outputs.publish == 'true'
+        env:
+          KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::Add the APT_SIGNING_KEY secret (see updates/setup.sh)"; exit 1; }
+          printf '%s\n' "$KEY" | gpg --batch --import
+          bash updates/build-repo.sh
+
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.version.outputs.publish == 'true'
+        with:
+          path: dist/site
+
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,14 @@
+PRETTY_NAME="MyDistro 0.3.0"
+NAME="MyDistro"
+VERSION="0.3.0"
+VERSION_ID="0.3.0"
+VERSION_CODENAME=trixie
+DEBIAN_CODENAME=trixie
+ID=mydistro
+ID_LIKE=debian
+HOME_URL="https://github.com/zackyboi2023/Custom-OS"
+DOCUMENTATION_URL="https://github.com/zackyboi2023/Custom-OS"
+SUPPORT_URL="https://github.com/zackyboi2023/Custom-OS/issues"
+BUG_REPORT_URL="https://github.com/zackyboi2023/Custom-OS/issues"
+ANSI_COLOR="38;2;23;147;209"
+LOGO=mydistro

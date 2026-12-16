@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Super key opens the menu
+Comment=Tapping Super sends Alt+F1. Binding Super directly in Xfce would break Super+arrow and Super+D.
+Exec=xcape -e "Super_L=Alt_L|F1"
+TryExec=xcape
+OnlyShowIn=XFCE;
+NoDisplay=true

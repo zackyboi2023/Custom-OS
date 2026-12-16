@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Control Panel
+Comment=Change settings and install updates
+Exec=mydistro-control-panel
+Icon=preferences-system
+Categories=Settings;System;
+Keywords=settings;updates;options;preferences;configure;wifi;sound;display;
+StartupNotify=true
+StartupWMClass=mydistro-control-panel
+Actions=updates;
+
+[Desktop Action updates]
+Name=Check for updates
+Exec=mydistro-control-panel updates

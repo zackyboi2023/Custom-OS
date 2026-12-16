@@ -1,0 +1,13 @@
+// Whoever is sitting at the computer can check for and install updates without
+// a password. This gives nothing away: the two services take no input and only
+// install signed updates, which the computer does by itself every day anyway.
+polkit.addRule(function(action, subject) {
+    var unit = action.lookup("unit");
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("verb") == "start" &&
+        (unit == "mydistro-update-check.service" ||
+         unit == "mydistro-update-install.service") &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

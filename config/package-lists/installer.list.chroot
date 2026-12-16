@@ -1,0 +1,4 @@
+# Puts an "Install" icon on the live desktop. It is removed again from the
+# installed system.
+calamares
+calamares-settings-debian

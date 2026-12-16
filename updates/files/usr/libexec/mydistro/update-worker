@@ -1,0 +1,111 @@
+#!/usr/bin/python3 -I
+"""Checks for or installs updates, as root. Started by the mydistro-update-*
+services. Progress goes to /run/mydistro/status.json for the Control Panel."""
+import json
+import os
+import subprocess
+import sys
+import time
+
+STATUS = "/run/mydistro/status.json"
+ENV = {
+    "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+    "LC_ALL": "C.UTF-8",
+    "DEBIAN_FRONTEND": "noninteractive",
+}
+
+
+def status(state, message="", percent=None, error=""):
+    data = {"state": state, "message": message, "percent": percent,
+            "error": error, "pid": os.getpid(), "time": time.time()}
+    with open(STATUS + ".new", "w") as f:
+        json.dump(data, f)
+    os.chmod(STATUS + ".new", 0o644)
+    os.replace(STATUS + ".new", STATUS)
+
+
+def explain(output):
+    """Turns apt's error text into something a person can act on."""
+    if "Could not get lock" in output:
+        return "Another app is installing something. Wait for it to finish, then try again."
+    if "signature" in output.lower() or "NO_PUBKEY" in output:
+        return ("An update server's signature could not be verified, so nothing from it "
+                "was used. If this keeps happening, contact whoever maintains this system.")
+    if "No space left" in output or "enough free space" in output:
+        return "There isn't enough free disk space."
+    if "Failed to fetch" in output or "Could not resolve" in output:
+        return "Couldn't reach the update servers. Check your internet connection and try again."
+    errors = [line for line in output.splitlines() if line.startswith("E:")]
+    return errors[0][3:] if errors else "Something went wrong. Details are in the system log."
+
+
+def check():
+    status("checking", "Checking for updates…")
+    for _ in range(40):  # the daily automatic check may be using the lock
+        run = subprocess.run(
+            ["apt-get", "update", "-o", "APT::Update::Error-Mode=any"],
+            env=ENV, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if "Could not get lock" not in run.stdout:
+            break
+        time.sleep(3)
+    print(run.stdout)
+    if run.returncode:
+        status("error", error=explain(run.stdout))
+        return 1
+    os.makedirs("/var/lib/mydistro", exist_ok=True)
+    with open("/var/lib/mydistro/last-check", "w"):
+        pass
+    status("idle")
+    return 0
+
+
+def install():
+    status("installing", "Getting ready…", 0)
+    # Finish anything a power cut may have interrupted.
+    subprocess.run(["dpkg", "--configure", "-a", "--force-confdef", "--force-confold"],
+                   env=ENV, stdin=subprocess.DEVNULL)
+    read_fd, write_fd = os.pipe()
+    log = open("/run/mydistro/install.log", "w+")
+    apt = subprocess.Popen(
+        ["apt-get", "-y", "upgrade", "--with-new-pkgs",
+         "-o", f"APT::Status-Fd={write_fd}", "-o", "DPkg::Lock::Timeout=600"],
+        env=ENV, pass_fds=[write_fd], stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    os.close(write_fd)
+    last = None
+    with os.fdopen(read_fd, errors="replace") as progress:
+        for line in progress:
+            kind, _, rest = line.partition(":")
+            fields = rest.rsplit(":", 2) if kind == "dlstatus" else rest.split(":", 2)
+            try:
+                value = float(fields[1])
+            except (IndexError, ValueError):
+                continue
+            if kind == "dlstatus":      # downloading is the first 40%
+                now = ("Downloading…", int(value * 0.4))
+            elif kind == "pmstatus":
+                now = ("Installing…", int(40 + value * 0.6))
+            else:
+                continue
+            if now != last:
+                status("installing", *now)
+                last = now
+    code = apt.wait()
+    log.seek(0)
+    output = log.read()
+    print(output)
+    if code:
+        status("error", error=explain(output))
+        return 1
+    status("done")
+    return 0
+
+
+if __name__ == "__main__":
+    actions = {"check": check, "install": install}
+    if len(sys.argv) != 2 or sys.argv[1] not in actions:
+        sys.exit("Usage: update-worker check|install")
+    try:
+        sys.exit(actions[sys.argv[1]]())
+    except Exception as problem:
+        status("error", error=f"Something went wrong: {problem}")
+        raise

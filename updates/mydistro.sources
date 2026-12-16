@@ -1,0 +1,6 @@
+# Where devices look for your updates.
+Types: deb
+URIs: https://zackyboi2023.github.io/Custom-OS
+Suites: stable
+Components: main
+Signed-By: /usr/share/keyrings/mydistro.asc

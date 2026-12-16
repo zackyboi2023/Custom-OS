@@ -1,0 +1,31 @@
+Package: mydistro-desktop
+Version: @VERSION@
+Architecture: all
+Maintainer: zackyboi2023 <zackyboi2023@users.noreply.github.com>
+Section: metapackages
+Priority: optional
+Depends: unattended-upgrades,
+ libnotify-bin,
+ desktop-base,
+ xfce4,
+ xfce4-whiskermenu-plugin,
+ xfce4-pulseaudio-plugin,
+ lightdm-gtk-greeter,
+ arc-theme,
+ papirus-icon-theme,
+ fonts-noto-core,
+ fonts-jetbrains-mono,
+ xcape,
+ python3-gi,
+ gir1.2-gtk-3.0,
+ gir1.2-nm-1.0,
+ network-manager,
+ network-manager-gnome,
+ polkitd,
+ pkexec,
+ pavucontrol,
+ accountsservice,
+ openssl
+Whats-New: @NOTES@
+Description: MyDistro desktop, branding and update settings
+ To put a new app on every device, add it to Depends above and release.

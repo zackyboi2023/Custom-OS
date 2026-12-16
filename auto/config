@@ -1,8 +1,13 @@
 #!/bin/sh
-# live-build configuration. This is what `lb config` reads to set up the
-# build (Debian release, architecture, package sources, etc).
-# Full option reference: `man live-build-config` or the Debian Live manual.
+# live-build settings. `lb config` runs this file (only if it is executable).
+# All options: `man lb_config`
 set -e
+
+# Language, keyboard and timezone are in
+#   config/includes.chroot/etc/live/config.conf.d/region.conf
+
+# Name and version come from the OS's own identity file, so they live in one place.
+. ./updates/files/usr/lib/os-release
 
 lb config noauto \
     --architecture amd64 \
@@ -13,8 +18,8 @@ lb config noauto \
     --apt-recommends true \
     --debian-installer live \
     --debian-installer-gui true \
-    --iso-application "MyDistro" \
-    --iso-volume "MYDISTRO_0.2.0" \
-    --iso-publisher "Your Name <https://github.com/yourusername>" \
-    --bootappend-live "boot=live components hostname=mydistro username=user timezone=UTC" \
+    --iso-application "$NAME" \
+    --iso-volume "$(echo "${ID}_${VERSION_ID}" | tr '[:lower:]' '[:upper:]')" \
+    --iso-publisher "$NAME <$HOME_URL>" \
+    --bootappend-live "boot=live components quiet hostname=$ID username=user nocomponents=tzdata" \
     "${@}"

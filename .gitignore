@@ -10,3 +10,17 @@ chroot/
 config/binary
 config/bootstrap
 config/chroot
+build.log
+.build-vm/
+chroot.*
+live-image-*
+local/
+config/common
+config/source
+config/package-lists/live.list.chroot
+config/hooks/normal/
+config/hooks/live/0010-disable-kexec-tools.hook.chroot
+config/hooks/live/0050-disable-sysvinit-tmpfs.hook.chroot
+dist/
+config/packages.chroot/
+*.PRIVATE.asc

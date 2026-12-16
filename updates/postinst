@@ -1,0 +1,21 @@
+#!/bin/sh
+# Runs on every device each time an update is installed. $2 is the version it
+# is updating from (empty on a fresh install).
+set -e
+[ "$1" = configure ] || exit 0
+
+ln -sf ../usr/lib/os-release /etc/os-release
+
+mkdir -p /usr/share/images/desktop-base
+update-alternatives --install /usr/share/images/desktop-base/desktop-background \
+    desktop-background /usr/share/backgrounds/mydistro/default.jpg 200
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+
+# For a one-off change, copy this block and use the version you are releasing:
+#
+# if dpkg --compare-versions "$2" lt-nl 0.5.0; then
+#     systemctl disable some-service || true
+# fi

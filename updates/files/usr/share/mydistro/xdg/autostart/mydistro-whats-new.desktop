@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=What's new
+Comment=After an update, shows once what changed
+Exec=/usr/share/mydistro/whats-new
+OnlyShowIn=XFCE;
+NoDisplay=true

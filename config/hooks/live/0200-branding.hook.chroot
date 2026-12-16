@@ -1,0 +1,46 @@
+#!/bin/sh
+# Writes the name and version from /etc/os-release into the installer, and
+# adjusts a few Debian defaults. Only affects newly built ISOs.
+set -e
+dpkg -s mydistro-desktop >/dev/null || { echo "mydistro-desktop is not installed"; exit 1; }
+. /etc/os-release
+
+for f in /etc/motd \
+         /etc/calamares/branding/mydistro/branding.desc \
+         /etc/calamares/branding/mydistro/show.qml; do
+    sed -i -e "s|@NAME@|$NAME|g" -e "s|@VERSION@|$VERSION|g" -e "s|@HOME_URL@|$HOME_URL|g" "$f"
+done
+
+# Text login screen. \S reads os-release, so it stays right after updates.
+printf '%s\n\n' '\S{PRETTY_NAME} \n \l' > /etc/issue
+
+# Installer: use our branding and name the desktop icon after the OS.
+icon=/usr/share/applications/calamares-install-debian.desktop
+if [ -f /etc/calamares/settings.conf ] && [ -f "$icon" ]; then
+    sed -i 's|^branding:.*|branding: mydistro|' /etc/calamares/settings.conf
+    sed -i -e "s|^Name=.*|Name=Install $NAME|" \
+           -e "s|^Comment=.*|Comment=Install $NAME on this computer|" \
+           -e "s|^Icon=.*|Icon=/usr/share/pixmaps/mydistro.png|" \
+           "$icon"
+fi
+
+# Installer, "Erase disk": spell out the standard layout (one partition for
+# everything), because some Calamares builds plan none unless told to.
+conf=/etc/calamares/modules/partition.conf
+if [ -f "$conf" ] && ! grep -q '^partitionLayout:' "$conf"; then
+    cat >> "$conf" <<'EOF'
+
+partitionLayout:
+    - name: "root"
+      filesystem: "ext4"
+      mountPoint: "/"
+      size: 100%
+EOF
+fi
+
+# Admin password prompts: make sure the prompt program starts in Xfce. (Some
+# packages of this kind limit themselves to their own desktop.)
+for f in /etc/xdg/autostart/polkit-mate-authentication-agent-*.desktop; do
+    [ -f "$f" ] || continue
+    sed -i -e '/^OnlyShowIn=/d' -e 's|^NotShowIn=.*|NotShowIn=GNOME;KDE;|' "$f"
+done

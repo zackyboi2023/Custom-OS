@@ -1,17 +1,64 @@
 #!/usr/bin/env bash
-# Builds the ISO. Must be run on Debian (or a Debian-family distro) with
-# live-build installed, and needs root.
+# Builds the ISO. Run on Debian 13 (a VM is fine):  sudo bash build.sh
 set -euo pipefail
+cd "$(dirname "$0")"
 
-if ! command -v lb &>/dev/null; then
-    echo "live-build not found. Install it with: sudo apt install live-build"
-    exit 1
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+# --- Is this machine able to build? ---
+[ "$(id -u)" -eq 0 ] || die "Needs root. Run: sudo bash build.sh"
+command -v lb >/dev/null || die "live-build not found. Run: sudo apt install live-build curl xz-utils"
+
+# Ubuntu ships a 2012-era live-build (3.0) that cannot build this.
+case "$(dpkg-query -W -f='${Version}' live-build 2>/dev/null || true)" in
+    3.*) die "This is Ubuntu's old live-build. Build on Debian 13 instead." ;;
+esac
+
+# Windows/VirtualBox shared folders can't hold Linux device files or permissions.
+case "$(stat -f -c %T .)" in
+    v9fs|9p|ntfs*|fuseblk|msdos|vfat|exfat|vboxsf|smb*|cifs|UNKNOWN*)
+        die "This folder is on a Windows or shared drive. Copy it somewhere like ~/Custom-OS and build there." ;;
+esac
+
+# --- Repair permissions lost by Windows and zip files ---
+# live-build silently ignores auto/config unless it is executable, and copies
+# the permissions of config/includes.chroot straight into the finished system.
+chmod 755 auto/config
+find config/hooks -name '*.hook.*' ! -type l -exec chmod 755 {} +
+find config/includes.chroot -type d -exec chmod 755 {} +
+find config/includes.chroot -type f -exec chmod 644 {} +
+
+# --- Catch package typos now, not 20 minutes into the build ---
+if [ "${SKIP_CHECK:-0}" != 1 ]; then
+    bash check-packages.sh || die "Fix the package lists first (or set SKIP_CHECK=1 to try anyway)."
 fi
 
-echo "==> Configuring build (auto/config)"
+# --- Pack your customisations into the package that also delivers updates ---
+if [ -f updates/signing-key.asc ]; then
+    url="$(sed -n 's/^URIs: *//p' updates/mydistro.sources)"
+    curl -fsSL -o /dev/null "$url/dists/stable/InRelease" ||
+        die "No updates are published at $url yet. Send a first one (bash release.sh), wait for GitHub's Actions tab to go green, then build."
+fi
+bash updates/build-deb.sh
+mkdir -p config/packages.chroot
+rm -f config/packages.chroot/mydistro-desktop_*.deb
+cp dist/mydistro-desktop_*.deb config/packages.chroot/
+
+# --- Build ---
+# Without this, live-build skips every stage it finished last time and your
+# changes never reach the ISO. Downloaded packages stay in cache/.
+echo "==> Clearing the previous build"
+lb clean
+
+echo "==> Configuring (auto/config)"
 lb config
 
-echo "==> Building ISO (this can take 20-40 minutes the first time)"
-lb build
+echo "==> Building the ISO (20-40 minutes the first time)"
+lb build 2>&1 | tee build.log || die "Build failed. The reason is near the end of build.log."
 
-echo "==> Done. Look for live-image-amd64.hybrid.iso in this folder."
+shopt -s nullglob
+isos=(*.hybrid.iso)
+[ ${#isos[@]} -gt 0 ] || die "No ISO was produced. The reason is near the end of build.log."
+
+echo "==> Done: ${isos[0]} ($(du -h "${isos[0]}" | cut -f1))"
+echo "    Try it with: bash test-vm.sh"

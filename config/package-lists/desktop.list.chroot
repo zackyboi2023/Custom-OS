@@ -1,5 +1,13 @@
 # Packages installed into the live ISO / final system.
-# live-build merges every *.list.chroot file in this folder.
+# live-build merges every *.list.chroot file in this folder:
+#   desktop.list.chroot    the system itself: desktop, Wi-Fi, sound, drivers
+#   apps.list.chroot       everyday apps - add your own favourites here
+#   office.list.chroot     LibreOffice - delete the file for a smaller ISO
+#   installer.list.chroot  the "Install" icon on the desktop
+# After editing, check for typos with: bash check-packages.sh
+
+# --- Your own look, branding and update settings (made from updates/) ---
+mydistro-desktop
 
 # --- Base tools ---
 sudo
@@ -11,8 +19,18 @@ curl
 wget
 ca-certificates
 dbus-user-session
-policykit-1
-policykit-1-gnome
+bash-completion
+man-db
+locales
+keyboard-configuration
+console-setup
+xdg-user-dirs
+
+# Shows the password prompt when an app needs admin rights. (Debian 13 dropped
+# policykit-1 and policykit-1-gnome; these replace them.)
+polkitd
+pkexec
+mate-polkit
 
 # --- Desktop: XFCE ---
 xfce4
@@ -22,9 +40,18 @@ xfce4-session
 xfce4-settings
 xfce4-power-manager
 xfce4-pulseaudio-plugin
+xfce4-whiskermenu-plugin
+xfce4-notifyd
+arc-theme
+papirus-icon-theme
+xcape                  # tap the Super (Windows) key to open the menu
 thunar
 thunar-archive-plugin
 thunar-volman
+tumbler
+ffmpegthumbnailer
+ntfs-3g
+exfatprogs
 gvfs
 gvfs-backends
 gvfs-fuse
@@ -38,7 +65,6 @@ xserver-xorg-video-all
 network-manager
 network-manager-gnome
 wpasupplicant
-wireless-tools
 rfkill
 iw
 modemmanager
@@ -53,9 +79,14 @@ firmware-realtek
 firmware-atheros
 firmware-brcm80211
 firmware-mediatek
+firmware-libertas         # Marvell, e.g. older Surface devices
+firmware-ath9k-htc        # many USB Wi-Fi sticks
+wireless-regdb            # which Wi-Fi channels are legal in each country
 firmware-intel-sound
+firmware-sof-signed
 bluez
 bluez-firmware
+blueman
 amd64-microcode
 intel-microcode
 
@@ -73,6 +104,13 @@ alsa-ucm-conf
 firefox-esr
 
 # --- Fonts ---
-fonts-noto
-fonts-liberation
+# Not the full "fonts-noto": that adds about 240 MB of rare scripts to the ISO.
 fonts-noto-core
+fonts-noto-cjk
+fonts-noto-color-emoji
+fonts-liberation
+fonts-jetbrains-mono
+
+# --- Inside a VM: window resizing and shared clipboard ---
+spice-vdagent
+qemu-guest-agent

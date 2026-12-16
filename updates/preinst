@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# Debian's base-files package also owns this file. Tell dpkg to keep Debian's
+# copy next to it, otherwise a Debian update would change the OS name back.
+if [ ! -e /usr/lib/os-release.debian ]; then
+    cp -p /usr/lib/os-release /usr/lib/os-release.debian
+fi
+dpkg-divert --package mydistro-desktop --add --no-rename \
+    --divert /usr/lib/os-release.debian /usr/lib/os-release >/dev/null

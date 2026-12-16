@@ -1,0 +1,42 @@
+---
+componentName:   mydistro
+welcomeStyleCalamares: true
+welcomeExpandingLogo: false
+windowExpanding: normal
+windowSize: 900px,600px
+windowPlacement: center
+
+# @NAME@, @VERSION@ and @HOME_URL@ are filled in from /etc/os-release at build
+# time by config/hooks/live/0200-branding.hook.chroot.
+strings:
+    productName:         "@NAME@"
+    shortProductName:    "@NAME@"
+    version:             "@VERSION@"
+    shortVersion:        "@VERSION@"
+    versionedName:       "@NAME@ @VERSION@"
+    shortVersionedName:  "@NAME@ @VERSION@"
+    # Leave this as Debian. Debian's signed bootloader only looks for its
+    # settings in EFI/debian, so renaming it can stop Secure Boot PCs starting.
+    bootloaderEntryName: Debian
+    productUrl:          "@HOME_URL@"
+    supportUrl:          "@HOME_URL@/issues"
+    knownIssuesUrl:      "@HOME_URL@/issues"
+    releaseNotesUrl:     "@HOME_URL@"
+
+sidebar: widget
+navigation: widget
+
+images:
+    productLogo:         "logo.png"
+    productIcon:         "logo.png"
+    productWelcome:      "logo.png"
+
+slideshow:               "show.qml"
+
+style:
+   SidebarBackground:    "#0f1a24"
+   SidebarText:          "#b8c7d3"
+   SidebarTextCurrent:   "#ffffff"
+   SidebarBackgroundCurrent: "#1272a3"
+
+slideshowAPI: 2

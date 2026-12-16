@@ -1,0 +1,10 @@
+#!/bin/sh
+# Sets the clock's timezone in the image itself. live-config's own timezone
+# step leaves the clock on UTC with newer tzdata, so auto/config turns it off.
+set -e
+. /etc/live/config.conf.d/region.conf
+
+[ -f "/usr/share/zoneinfo/$LIVE_TIMEZONE" ] || {
+    echo "Unknown timezone in region.conf: $LIVE_TIMEZONE"; exit 1; }
+ln -sf "/usr/share/zoneinfo/$LIVE_TIMEZONE" /etc/localtime
+echo "$LIVE_TIMEZONE" > /etc/timezone

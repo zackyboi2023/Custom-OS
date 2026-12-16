@@ -1,0 +1,12 @@
+// Check for updates every day and install them in the background: yours, plus
+// Debian's own security and bug fixes (allowed by 50unattended-upgrades).
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+Unattended-Upgrade::Origins-Pattern { "origin=MyDistro"; };
+
+// Never restart by itself.
+Unattended-Upgrade::Automatic-Reboot "false";
+
+// If someone has edited a settings file, keep theirs instead of stopping to ask.
+Dpkg::Options { "--force-confdef"; "--force-confold"; };
