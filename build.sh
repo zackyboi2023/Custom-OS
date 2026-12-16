@@ -44,6 +44,19 @@ mkdir -p config/packages.chroot
 rm -f config/packages.chroot/mydistro-desktop_*.deb
 cp dist/mydistro-desktop_*.deb config/packages.chroot/
 
+# If this version has been released, use the exact file devices download. Two
+# files with the same version but different contents make apt stop the build.
+if [ -f updates/signing-key.asc ]; then
+    deb="$(basename dist/mydistro-desktop_*.deb)"
+    if curl -fsSL -o dist/released.deb "$url/pool/$deb"; then
+        mv dist/released.deb "config/packages.chroot/$deb"
+        echo "==> Using the released $deb"
+        echo "    (Changes in updates/ since then need a new release to be included.)"
+    else
+        echo "==> $deb hasn't been released yet, so using the one built here"
+    fi
+fi
+
 # --- Build ---
 # Without this, live-build skips every stage it finished last time and your
 # changes never reach the ISO. Downloaded packages stay in cache/.
