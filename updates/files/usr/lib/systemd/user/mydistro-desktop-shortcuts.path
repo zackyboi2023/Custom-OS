@@ -1,0 +1,9 @@
+[Unit]
+Description=Notice when apps are installed or removed
+ConditionUser=!@system
+
+[Path]
+PathChanged=/usr/share/applications
+PathChanged=/usr/local/share/applications
+PathChanged=/var/lib/flatpak/exports/share/applications
+PathChanged=%h/.local/share/applications

@@ -1,0 +1,10 @@
+[Unit]
+Description=Put newly installed apps on the desktop
+ConditionUser=!@system
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/mydistro/desktop-shortcuts
+# Which desktop's apps count as visible
+Environment=XDG_CURRENT_DESKTOP=XFCE
+Nice=10

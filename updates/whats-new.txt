@@ -1,1 +1,1 @@
-Uses much less memory
+Boot screen, and new apps appear on the desktop

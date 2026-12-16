@@ -11,6 +11,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from accounts import AccountsPage  # noqa: E402
 from clock import ClockPage  # noqa: E402
+from shortcuts import shortcuts_card  # noqa: E402
 import system  # noqa: E402
 from tiles import ADVANCED, PAGES  # noqa: E402
 from updates import UpdatesPage  # noqa: E402
@@ -73,7 +74,11 @@ class Window(Gtk.ApplicationWindow):
         for key, title, icon, _words in OWN_PAGES[:2]:
             self.add_page(key, title, icon, own[key])
         for key, title, icon, entries in self.pages:
-            self.add_page(key, title, icon, tiles(self.entry_tile(entry) for entry in entries))
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+            if key == "apps":
+                box.pack_start(shortcuts_card(), False, False, 0)
+            box.pack_start(tiles(self.entry_tile(entry) for entry in entries), False, False, 0)
+            self.add_page(key, title, icon, box)
         for key, title, icon, _words in OWN_PAGES[2:]:
             self.add_page(key, title, icon, own[key])
 

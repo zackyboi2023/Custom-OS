@@ -52,7 +52,7 @@ PAGES = [
          "preferences-desktop-default-applications", "xfce4-mime-settings", "browser email file types"),
         ("Startup apps", "Apps that open when you sign in",
          "preferences-system-session", "xfce4-session-settings", "autostart login boot"),
-        ("Task manager", "See what's running and close stuck apps",
+        ("Task manager", "See what's running and close stuck apps. Opens with Ctrl+Shift+Esc",
          "org.xfce.taskmanager", "xfce4-taskmanager", "processes cpu memory frozen"),
     ]),
 ]

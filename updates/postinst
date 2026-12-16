@@ -16,6 +16,18 @@ for theme in /usr/share/icons/*/index.theme; do
     gtk-update-icon-cache --quiet "${theme%/index.theme}" || true
 done
 
+# Boot screen. Putting it into the startup files takes a minute or so, which is
+# why this only happens when it changed.
+theme=/usr/share/plymouth/themes/mydistro
+now="$(cat "$theme"/* /etc/default/grub.d/50-mydistro.cfg /usr/share/mydistro/boot-background.png | sha256sum)"
+if [ "$now" != "$(cat /var/lib/mydistro/boot-screen 2>/dev/null)" ]; then
+    plymouth-set-default-theme mydistro || echo "The boot screen could not be turned on"
+    if ls /boot/initrd.img-* >/dev/null 2>&1; then update-initramfs -u; fi
+    if [ -e /boot/grub/grub.cfg ]; then update-grub; fi
+    mkdir -p /var/lib/mydistro
+    echo "$now" > /var/lib/mydistro/boot-screen
+fi
+
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
 fi

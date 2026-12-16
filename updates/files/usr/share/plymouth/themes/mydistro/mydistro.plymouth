@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=MyDistro
+Description=Logo with a spinning ring
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/mydistro
+ScriptFile=/usr/share/plymouth/themes/mydistro/mydistro.script

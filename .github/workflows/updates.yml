@@ -50,12 +50,18 @@ jobs:
           docker run --rm -v "$PWD:/src:ro" debian:trixie bash -euc '
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -q
+            apt-get install -qy --no-install-recommends linux-image-amd64 initramfs-tools
             if [ -f /src/dist/previous.deb ]; then apt-get install -qy /src/dist/previous.deb; fi
             apt-get install -qy --allow-downgrades /src/dist/mydistro-desktop_*.deb
             dpkg --audit
             grep -q "^ID=mydistro" /etc/os-release
             apt-config dump | grep -q "origin=MyDistro"
-            PYTHONPYCACHEPREFIX=/tmp python3 -m py_compile /usr/share/mydistro/control-panel/*.py /usr/libexec/mydistro/update-worker
+            # The boot screen must really be in the files the computer starts from
+            [ "$(plymouth-set-default-theme)" = mydistro ]
+            lsinitramfs /boot/initrd.img-* > /tmp/startup-files
+            grep "themes/mydistro/logo.png" /tmp/startup-files
+            grep "plymouth/script.so" /tmp/startup-files
+            PYTHONPYCACHEPREFIX=/tmp python3 -m py_compile /usr/share/mydistro/control-panel/*.py /usr/libexec/mydistro/update-worker /usr/libexec/mydistro/desktop-shortcuts
           '
 
       - name: Sign
