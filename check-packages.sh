@@ -36,6 +36,11 @@ names() {
 }
 
 bad=0
+# live-build would read a note after a package name as more package names
+if grep -nE '^[^#!].*#' config/package-lists/*.list.chroot; then
+    echo "  ^ Put notes on a line of their own, starting with #"
+    bad=1
+fi
 for list in config/package-lists/*.list.chroot updates/control; do
     while read -r pkg; do
         [ "$pkg" = mydistro-desktop ] && continue    # built here, not by Debian

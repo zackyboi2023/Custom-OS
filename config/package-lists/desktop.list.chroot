@@ -44,7 +44,8 @@ xfce4-whiskermenu-plugin
 xfce4-notifyd
 arc-theme
 papirus-icon-theme
-xcape                  # tap the Super (Windows) key to open the menu
+# Tap the Super (Windows) key to open the menu:
+xcape
 thunar
 thunar-archive-plugin
 thunar-volman
@@ -79,9 +80,12 @@ firmware-realtek
 firmware-atheros
 firmware-brcm80211
 firmware-mediatek
-firmware-libertas         # Marvell, e.g. older Surface devices
-firmware-ath9k-htc        # many USB Wi-Fi sticks
-wireless-regdb            # which Wi-Fi channels are legal in each country
+# Marvell, e.g. older Surface devices:
+firmware-libertas
+# Many USB Wi-Fi sticks:
+firmware-ath9k-htc
+# Which Wi-Fi channels are legal in each country:
+wireless-regdb
 firmware-intel-sound
 firmware-sof-signed
 bluez

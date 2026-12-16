@@ -58,8 +58,12 @@ jobs:
         run: |
           {
             echo "## The build didn't finish"
-            echo "These are the last lines of the log:"
+            echo "Errors found:"
             echo '```'
-            tail -n 40 full.log || echo "The build never started."
+            grep -aE '^(E:|ERROR|dpkg: error|Err:)|: not found|No space left' full.log | head -n 30 || true
+            echo '```'
+            echo "The last lines of the log:"
+            echo '```'
+            tail -n 60 full.log || echo "The build never started."
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

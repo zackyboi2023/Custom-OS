@@ -4,10 +4,14 @@
 gnome-software
 
 # --- Open common files ---
-mousepad              # text
-ristretto             # pictures
-atril                 # PDFs
-vlc                   # video and music
+# Text:
+mousepad
+# Pictures:
+ristretto
+# PDFs:
+atril
+# Video and music:
+vlc
 
 # --- Archives (the right-click "Extract here" menu needs these) ---
 xarchiver
