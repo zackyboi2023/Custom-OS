@@ -65,6 +65,9 @@ lb clean
 
 echo "==> Configuring (auto/config)"
 lb config
+# live-build deletes the icon index to save space, which costs every running
+# app tens of MB of memory. Skip that step.
+rm -f config/hooks/normal/*remove-gnome-icon-cache*
 
 echo "==> Building the ISO (20-40 minutes the first time)"
 lb build 2>&1 | tee build.log || die "Build failed. The reason is near the end of build.log."
@@ -72,6 +75,9 @@ lb build 2>&1 | tee build.log || die "Build failed. The reason is near the end o
 shopt -s nullglob
 isos=(*.hybrid.iso)
 [ ${#isos[@]} -gt 0 ] || die "No ISO was produced. The reason is near the end of build.log."
+
+[ -e chroot/usr/share/icons/Papirus/icon-theme.cache ] ||
+    echo "WARNING: the icon index is missing, so apps will use more memory on new installs."
 
 echo "==> Done: ${isos[0]} ($(du -h "${isos[0]}" | cut -f1))"
 echo "    Try it with: bash test-vm.sh"

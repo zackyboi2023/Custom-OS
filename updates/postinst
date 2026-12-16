@@ -10,6 +10,12 @@ mkdir -p /usr/share/images/desktop-base
 update-alternatives --install /usr/share/images/desktop-base/desktop-background \
     desktop-background /usr/share/backgrounds/mydistro/default.jpg 200
 
+# Index the icon themes where the index is missing or out of date. Without it
+# every app searches tens of thousands of files and keeps the result in memory.
+for theme in /usr/share/icons/*/index.theme; do
+    gtk-update-icon-cache --quiet "${theme%/index.theme}" || true
+done
+
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
 fi

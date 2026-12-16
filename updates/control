@@ -13,6 +13,7 @@ Depends: unattended-upgrades,
  lightdm-gtk-greeter,
  arc-theme,
  papirus-icon-theme,
+ gtk-update-icon-cache,
  fonts-noto-core,
  fonts-jetbrains-mono,
  xcape,
@@ -25,7 +26,8 @@ Depends: unattended-upgrades,
  pkexec,
  pavucontrol,
  accountsservice,
- openssl
+ openssl,
+ systemd-zram-generator
 Whats-New: @NOTES@
 Description: MyDistro desktop, branding and update settings
  To put a new app on every device, add it to Depends above and release.
