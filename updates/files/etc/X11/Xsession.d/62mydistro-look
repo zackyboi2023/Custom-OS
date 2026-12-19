@@ -1,0 +1,21 @@
+# Zack OS: before the desktop starts, puts aside a taskbar layout from before the
+# top bar and dock (0.4.8). Otherwise the panel mixes the old layout's add-ons with
+# the new one and shows "Plugin (null) could not be loaded".
+# This file is read by the login script, so every step is allowed to fail quietly.
+zackos_look() {
+    zackos_conf="${XDG_CONFIG_HOME:-$HOME/.config}"
+    zackos_have="$(cat "$zackos_conf/mydistro/look-version" 2>/dev/null)"
+    [ "${zackos_have:-1}" -ge 3 ] 2>/dev/null && return 0
+    zackos_panel="$zackos_conf/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
+    [ -f "$zackos_panel" ] || return 0
+    # A settings service left over from the last session would write the old layout back
+    pkill -u "$(id -u)" -x xfconfd 2>/dev/null
+    mkdir -p "$zackos_conf/mydistro" &&
+        mv "$zackos_panel" "$zackos_conf/mydistro/old-taskbar-$(date +%Y%m%d-%H%M%S).xml" &&
+        touch "$zackos_conf/mydistro/taskbar-moved"
+}
+zackos_look || true
+# The top bar's text colour for light or dark, written before the panel starts
+/usr/libexec/mydistro/appearance top-bar >/dev/null 2>&1 || true
+unset -f zackos_look
+unset zackos_conf zackos_have zackos_panel
