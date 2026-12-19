@@ -1,1 +1,1 @@
-Clickable widgets: BBC Weather, any music app, and a Calendar app
+New login screen with a startup sound

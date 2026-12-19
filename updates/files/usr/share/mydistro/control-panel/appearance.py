@@ -2,6 +2,7 @@
 /usr/libexec/mydistro/appearance and /usr/libexec/mydistro/effects do the work."""
 import os
 import subprocess
+import threading
 
 from gi.repository import GdkPixbuf, GLib, Gtk
 
@@ -52,7 +53,7 @@ def appearance_card():
 
     widgets = Gtk.Switch(active=not os.path.exists(os.path.join(CONF, "no-widgets")), valign=Gtk.Align.CENTER)
     widgets.connect("notify::active", lambda s, _: subprocess.Popen([TOOL, "widgets", "on" if s.get_active() else "off"]))
-    box.pack_start(row(words("Desktop widgets", "Weather, clock, timer, calendar and music on the desktop."),
+    box.pack_start(row(words("Desktop widgets", "Weather, clock, music, calendar and a welcome on the desktop."),
                        widgets), False, False, 0)
 
     place = Gtk.Entry(text=read_place(), placeholder_text="Found from your internet connection",
@@ -61,6 +62,19 @@ def appearance_card():
     place.connect("focus-out-event", lambda entry, _event: place_changed(entry) and False)
     box.pack_start(row(words("Weather place", "A town or city, for the weather widget and the top bar."), place),
                    False, False, 0)
+
+    # The login screen (these change it for everyone, so they ask for the password)
+    zack_login = Gtk.Switch(active=not os.path.exists(CLASSIC_LOGIN), valign=Gtk.Align.CENTER)
+    zack_login.connect("state-set", lambda s, on: login_setting(s, "style", "zackos" if on else "classic",
+                                                                 lambda: not os.path.exists(CLASSIC_LOGIN)))
+    box.pack_start(row(words("Zack OS login screen", "The time and a welcome, then your picture and password. "
+                                                     "Off: the classic login screen."), zack_login),
+                   False, False, 0)
+    sound = Gtk.Switch(active=not os.path.exists(SOUND_OFF), valign=Gtk.Align.CENTER)
+    sound.connect("state-set", lambda s, on: login_setting(s, "sound", "on" if on else "off",
+                                                            lambda: not os.path.exists(SOUND_OFF)))
+    box.pack_start(row(words("Startup sound", "Plays once when the login screen first appears after "
+                                              "switching on."), sound), False, False, 0)
 
     simple = Gtk.Switch(active=os.path.exists(os.path.join(CONF, "reduce-effects")), valign=Gtk.Align.CENTER)
     simple.connect("notify::active", effects_changed)
@@ -90,6 +104,31 @@ def place_changed(entry):
         os.remove(cache)
     if not os.path.exists(os.path.join(CONF, "no-widgets")):
         subprocess.Popen([TOOL, "widgets", "on"])
+
+
+CLASSIC_LOGIN = "/etc/lightdm/lightdm.conf.d/61-mydistro-classic.conf"
+SOUND_OFF = "/etc/mydistro/login-sound-off"
+
+
+def login_setting(switch, what, value, is_on):
+    """Runs the login-screen helper as administrator, then shows how things really are
+    (if the password is cancelled, the switch goes back)."""
+    if getattr(switch, "settling", False):     # our own update below, not a click
+        return False
+    switch.set_sensitive(False)
+
+    def work():
+        subprocess.run(["pkexec", "/usr/libexec/mydistro/login-screen", what, value], capture_output=True)
+        GLib.idle_add(done)
+
+    def done():
+        switch.settling = True
+        switch.set_active(is_on())
+        switch.set_state(is_on())
+        switch.settling = False
+        switch.set_sensitive(True)
+    threading.Thread(target=work, daemon=True).start()
+    return True
 
 
 def effects_changed(switch, _property):

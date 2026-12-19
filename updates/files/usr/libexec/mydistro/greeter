@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts the Zack OS login screen. If it ever fails (a broken update, a missing
+# library), the classic login screen takes over, so you can always sign in.
+/usr/bin/python3 /usr/share/mydistro/greeter/greeter.py
+status=$?
+[ "$status" -eq 0 ] && exit 0
+logger -t zackos-login "The Zack OS login screen stopped ($status), so the classic one is used"
+exec lightdm-gtk-greeter

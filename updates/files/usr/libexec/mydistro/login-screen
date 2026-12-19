@@ -1,0 +1,14 @@
+#!/bin/sh
+# login-screen sound on|off       the startup sound on the login screen
+# login-screen style zackos|classic   which login screen
+# (run as root through pkexec by Control Panel > Personalisation)
+case "$1 $2" in
+    "sound on")  rm -f /etc/mydistro/login-sound-off ;;
+    "sound off") mkdir -p /etc/mydistro && touch /etc/mydistro/login-sound-off ;;
+    "style zackos") rm -f /etc/lightdm/lightdm.conf.d/61-mydistro-classic.conf ;;
+    "style classic")
+        mkdir -p /etc/lightdm/lightdm.conf.d
+        printf '%s\n' "# Written by Control Panel: the classic login screen" "[Seat:*]" \
+            "greeter-session=lightdm-gtk-greeter" > /etc/lightdm/lightdm.conf.d/61-mydistro-classic.conf ;;
+    *) echo "Usage: login-screen sound on|off  or  login-screen style zackos|classic" >&2; exit 2 ;;
+esac

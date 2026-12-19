@@ -92,6 +92,19 @@ def bar_text(look):
     return True
 
 
+def login_wallpaper(path):
+    """Tells the login screen which wallpaper to show (light or dark). It's kept with
+    your account details, which you're allowed to change for yourself."""
+    try:
+        subprocess.run(["gdbus", "call", "--system", "--dest", "org.freedesktop.Accounts",
+                        "--object-path", f"/org/freedesktop/Accounts/User{os.getuid()}",
+                        "--method", "org.freedesktop.DBus.Properties.Set",
+                        "org.freedesktop.DisplayManager.AccountsService", "BackgroundFile", f"<'{path}'>"],
+                       capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def apply(mode, restart=True):
     """restart=False at sign-in: the panel is still starting then, and restarting
     it halfway breaks it. The top bar's colour was written before it started."""
@@ -111,6 +124,7 @@ def apply(mode, restart=True):
         xfconf("xfce4-panel", f"/panels/{panel}/background-style", "uint", 1)
         xfconf("xfce4-panel", f"/panels/{panel}/background-rgba", "double", *colour)
     write("appearance", mode)
+    login_wallpaper(look["wallpaper"])
     if restart_bar and subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "xfce4-panel"],
                                       capture_output=True).returncode == 0:
         subprocess.run(["xfce4-panel", "-r"], capture_output=True)    # picks up the new text colour
@@ -158,6 +172,7 @@ def sign_in():
                               "Zack OS has a new look",
                               "Switch between light and dark in Control Panel > Personalisation."])
         write("look-version", str(LOOK_VERSION))
+    login_wallpaper(MODES.get(read("appearance", "light"), MODES["light"])["wallpaper"])
     time.sleep(2)       # let the desktop draw first
     start_widgets()
 

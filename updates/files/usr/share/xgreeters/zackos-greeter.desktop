@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=Zack OS login screen
+Comment=The time and a welcome, then sign in
+Exec=/usr/libexec/mydistro/greeter
+Type=Application
