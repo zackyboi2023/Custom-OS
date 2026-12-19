@@ -1,8 +1,11 @@
 #!/bin/sh
 # Starts the Zack OS login screen. If it ever fails (a broken update, a missing
 # library), the classic login screen takes over, so you can always sign in.
-/usr/bin/python3 /usr/share/mydistro/greeter/greeter.py
+errors="${XDG_RUNTIME_DIR:-/tmp}/zackos-login-errors"
+/usr/bin/python3 /usr/share/mydistro/greeter/greeter.py 2>"$errors"
 status=$?
 [ "$status" -eq 0 ] && exit 0
 logger -t zackos-login "The Zack OS login screen stopped ($status), so the classic one is used"
+# Why it stopped, for "journalctl -t zackos-login"
+tail -n 8 "$errors" | logger -t zackos-login
 exec lightdm-gtk-greeter

@@ -1,1 +1,1 @@
-New login screen with a startup sound
+Makes the new login screen show on installed laptops

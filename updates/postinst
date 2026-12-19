@@ -50,6 +50,24 @@ dpkg-divert --package mydistro-desktop --rename --quiet \
     --divert /usr/share/mydistro/timeshift-gtk.desktop.hidden \
     --add /usr/share/applications/timeshift-gtk.desktop
 
+# The installer writes a fixed login screen into /etc/lightdm/lightdm.conf, and
+# LightDM reads that file last, so it would always beat the Zack OS login screen.
+# Done once: only the stock login screens are set aside, so one picked on purpose
+# stays. (Control Panel > Personalisation can still switch back to the classic one.)
+conf=/etc/lightdm/lightdm.conf
+stock='(lightdm-gtk-greeter|lightdm-greeter|example-gtk-gnome)'
+if [ ! -e /var/lib/mydistro/login-screen-default ] && [ -f "$conf" ]; then
+    if grep -qE "^[[:space:]]*greeter-session[[:space:]]*=[[:space:]]*$stock[[:space:]]*$" "$conf"; then
+        sed -i -E "s/^([[:space:]]*greeter-session[[:space:]]*=[[:space:]]*$stock[[:space:]]*)$/# \\1   # set aside by Zack OS for its own login screen/" "$conf"
+        if [ -n "$2" ] && [ -d /run/systemd/system ]; then
+            touch /run/reboot-required          # the new login screen shows after a restart
+            echo mydistro-desktop >> /run/reboot-required.pkgs
+        fi
+    fi
+    mkdir -p /var/lib/mydistro
+    touch /var/lib/mydistro/login-screen-default
+fi
+
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
     # The first restore point, in the background (a full copy takes a few minutes)
