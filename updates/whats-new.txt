@@ -1,1 +1,1 @@
-Security page, System Restore, battery settings, night light and Flathub
+New look: top bar, dock, glass widgets, and Light or Dark mode

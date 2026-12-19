@@ -1,0 +1,9 @@
+# The dock's default apps. People can pin and unpin their own by right-clicking.
+[user]
+pinned=thunar;firefox-esr;org.gnome.software;org.xfce.mousepad;xfce4-terminal;mydistro-control-panel;
+forceIconSize=true
+iconSize=46
+indicatorStyle=4
+inactiveIndicatorStyle=4
+indicatorOrientation=0
+showPreviews=true

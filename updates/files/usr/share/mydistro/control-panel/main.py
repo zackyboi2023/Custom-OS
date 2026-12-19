@@ -7,9 +7,11 @@ import sys
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from accounts import AccountsPage  # noqa: E402
+from appearance import appearance_card  # noqa: E402
 from clock import ClockPage  # noqa: E402
 from nightlight import night_light_card  # noqa: E402
 from power import PowerPage, is_laptop, title as power_title  # noqa: E402
@@ -81,6 +83,8 @@ class Window(Gtk.ApplicationWindow):
             self.add_page(key, title, icon, own[key])
         for key, title, icon, entries in self.pages:
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+            if key == "personalise":
+                box.pack_start(appearance_card(), False, False, 0)
             if key == "devices":
                 box.pack_start(night_light_card(), False, False, 0)
             if key == "apps":
@@ -266,4 +270,7 @@ class App(Gtk.Application):
 
 
 GLib.set_prgname("mydistro-control-panel")
+# The window's class must match the app's .desktop file, or the dock shows it as a
+# separate, unknown app instead of lighting up the pinned Control Panel icon.
+Gdk.set_program_class("mydistro-control-panel")
 sys.exit(App().run(sys.argv))

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Glass effects
+Exec=/usr/libexec/mydistro/effects
+NoDisplay=true
+OnlyShowIn=XFCE;

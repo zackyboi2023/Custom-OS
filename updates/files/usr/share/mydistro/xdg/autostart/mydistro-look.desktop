@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Desktop look and widgets
+Exec=/usr/libexec/mydistro/appearance sign-in
+NoDisplay=true
+OnlyShowIn=XFCE;

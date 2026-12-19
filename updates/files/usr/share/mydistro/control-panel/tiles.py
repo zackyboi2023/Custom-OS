@@ -34,10 +34,10 @@ PAGES = [
     ("personalise", "Personalisation", "preferences-desktop-theme", [
         ("Wallpaper and desktop", "Background picture and desktop icons",
          "preferences-desktop-wallpaper", "xfdesktop-settings", "background picture"),
-        ("Theme and fonts", "Light or dark, icons and text size",
+        ("Theme and fonts", "Icons, fonts and text size",
          "preferences-desktop-theme", "xfce4-appearance-settings", "dark light mode colours colors appearance"),
-        ("Taskbar", "Size, position and what's on it",
-         "org.xfce.panel", "xfce4-panel --preferences", "panel clock"),
+        ("Top bar and dock", "Size, position and what's on them",
+         "org.xfce.panel", "xfce4-panel --preferences", "panel clock taskbar dock"),
         ("Window style", "Title bars and how windows behave",
          "preferences-system-windows", "xfwm4-settings", "title bar buttons snap"),
         ("Notifications", "Pop-up messages and do not disturb",

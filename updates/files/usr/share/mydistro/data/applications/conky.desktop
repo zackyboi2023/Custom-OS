@@ -1,0 +1,8 @@
+[Desktop Entry]
+# Zack OS runs conky itself (desktop widgets and glass effects), so it
+# doesn't need its own entry in the app menu.
+Type=Application
+Name=conky
+Exec=true
+Hidden=true
+NoDisplay=true

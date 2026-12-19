@@ -1,8 +1,9 @@
-# Makes newer apps (Software, for example) follow the dark theme.
+# Makes newer apps (Software, for example) follow the theme. Control Panel >
+# Personalisation switches these for light and dark.
 [org.gnome.desktop.interface]
-color-scheme='prefer-dark'
-gtk-theme='Arc-Dark'
-icon-theme='Papirus-Dark'
+color-scheme='default'
+gtk-theme='Arc'
+icon-theme='Papirus'
 
 # Updates come from Control Panel > Updates, so the app store doesn't do its own
 [org.gnome.software]

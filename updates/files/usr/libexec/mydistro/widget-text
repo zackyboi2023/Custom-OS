@@ -1,0 +1,49 @@
+#!/bin/sh
+# What the desktop widgets show, as conky text. Called by the widgets that
+# /usr/libexec/mydistro/appearance starts.
+case "$1" in
+weather)
+    # From wttr.in, which guesses the place from the internet connection
+    w="$(curl -fs -m 8 'https://wttr.in/?format=%l|%t|%C' 2>/dev/null)"
+    if [ -z "$w" ] || [ "${w#*|}" = "$w" ]; then
+        echo '${font Noto Sans:bold:size=11}Weather${font}'
+        echo '${color1}Shows up once you are online${color}'
+        exit
+    fi
+    place="$(echo "$w" | cut -d'|' -f1 | cut -d, -f1)"
+    temp="$(echo "$w" | cut -d'|' -f2 | sed 's/^+//')"
+    sky="$(echo "$w" | cut -d'|' -f3)"
+    echo "\${font Noto Sans:bold:size=11}$place\${font}"
+    echo "\${voffset 4}\${font Noto Sans Light:size=34}$temp\${font}"
+    echo "\${color1}$sky\${color}"
+    ;;
+calendar)
+    python3 -c '
+import calendar, datetime
+today = datetime.date.today()
+print("${font Noto Sans:bold:size=10}" + today.strftime("%B %Y") + "${font}${voffset 4}")
+for week in calendar.TextCalendar(0).formatmonth(today.year, today.month).splitlines()[1:]:
+    cells = [week[i:i + 3] for i in range(0, len(week), 3)]
+    cells = ["${color2}" + c + "${color}" if c.strip() == str(today.day) else c for c in cells]
+    print("${font JetBrains Mono:size=10}" + "".join(cells).rstrip() + "${font}")
+'
+    ;;
+music)
+    title="$(playerctl metadata title 2>/dev/null)"
+    if [ -z "$title" ]; then
+        echo '${font Noto Sans:bold:size=11}Music${font}'
+        echo '${color1}Nothing playing${color}'
+        exit
+    fi
+    echo "\${font Noto Sans:bold:size=11}$(echo "$title" | cut -c1-34)\${font}"
+    echo "\${color1}$(playerctl metadata artist 2>/dev/null | cut -c1-40)\${color}"
+    state="$(playerctl status 2>/dev/null)"
+    echo "\${voffset 6}\${color1}$state\${color}"
+    ;;
+battery)
+    for b in /sys/class/power_supply/BAT*; do [ -e "$b/capacity" ] && break; done
+    echo '${font Noto Sans:bold:size=10}Battery${font}'
+    echo "\${voffset 4}\${font Noto Sans Light:size=28}$(cat "$b/capacity")%\${font}"
+    echo "\${color1}$(cat "$b/status")\${color}"
+    ;;
+esac

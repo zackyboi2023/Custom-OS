@@ -23,6 +23,7 @@ HOME = os.path.expanduser("~")
 FOLDERS = [
     f"{HOME}/.local/share/applications",
     "/usr/local/share/applications",
+    "/usr/share/mydistro/data/applications",     # helpers Zack OS hides, like conky
     "/usr/share/applications",
     "/var/lib/flatpak/exports/share/applications",
 ]
@@ -46,12 +47,13 @@ def stamps():
 
 def apps():
     """Every app that shows in the menu, as {file name: (path, app name)}."""
-    found = {}
+    found, seen = {}, set()
     for folder in FOLDERS:
         for path in glob.glob(f"{folder}/*.desktop"):
             key = os.path.basename(path)
-            if key in found:
+            if key in seen:
                 continue
+            seen.add(key)
             try:
                 info = Gio.DesktopAppInfo.new_from_filename(path)
             except TypeError:       # unreadable, or its program is missing

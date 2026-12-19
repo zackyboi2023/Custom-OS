@@ -1,0 +1,6 @@
+[Desktop Entry]
+# /usr/libexec/mydistro/effects starts picom with Zack OS's settings instead
+Type=Application
+Name=picom
+Exec=true
+Hidden=true

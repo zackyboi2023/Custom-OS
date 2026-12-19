@@ -1,0 +1,14 @@
+#!/bin/sh
+# Glass effects (blur and rounded corners) with picom, started at sign-in.
+# With "Reduce effects" on (Control Panel > Personalisation), Xfce's simpler
+# built-in effects are used instead, which is lighter on older computers.
+off="${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/reduce-effects"
+simple() { xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s true; }
+
+[ -e "$off" ] && { simple; exit 0; }
+xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s false
+picom --config /usr/share/mydistro/picom.conf
+[ -e "$off" ] && { simple; exit 0; }      # turned off while running
+# The graphics driver can't do it: try without the graphics card
+picom --config /usr/share/mydistro/picom.conf --backend xrender
+simple

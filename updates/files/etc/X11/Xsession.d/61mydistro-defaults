@@ -2,3 +2,6 @@
 # every user. Anything a user has changed themselves still wins.
 XDG_CONFIG_DIRS="/usr/share/mydistro/xdg:${XDG_CONFIG_DIRS:-/etc/xdg}"
 export XDG_CONFIG_DIRS
+# Hides helper programs (like conky, behind the desktop widgets) from the app menu
+XDG_DATA_DIRS="/usr/share/mydistro/data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export XDG_DATA_DIRS
