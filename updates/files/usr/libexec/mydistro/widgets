@@ -1,0 +1,750 @@
+#!/usr/bin/python3
+"""Zack OS desktop widgets: glass cards down the left of the desktop.
+
+  Weather   place, temperature and the next few hours (from wttr.in)
+  Clock     big time inside a ring of ticks that fills up each minute
+  Timer     scroll or click the numbers to set it, then press play
+  Calendar  the next bank holidays and this month
+  Music     what's playing, with back / play / next (any app that shows in
+            the sound menu: Spotify, Firefox, Rhythmbox, ...)
+
+Started at sign-in by /usr/libexec/mydistro/appearance, which also restarts it
+when you switch between light and dark. Control Panel > Personalisation turns
+it off. The weather place is found from your internet connection; to choose
+one, put its name in ~/.config/mydistro/weather-place.
+
+To change how a card looks, edit its paint() below. Colours are in THEMES.
+"""
+import calendar
+import datetime
+import hashlib
+import json
+import math
+import os
+import signal
+import subprocess
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+import cairo
+import gi
+
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+gi.require_version("Gtk", "3.0")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+
+GLib.set_prgname("zackos-widgets")
+Gdk.set_program_class("Zackos-widgets")     # picom gives this class frosted glass
+
+HOME = os.path.expanduser("~")
+CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or f"{HOME}/.config", "mydistro")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or f"{HOME}/.cache", "zackos")
+FONT = "Noto Sans"
+RADIUS = 22                 # card corners; keep in step with picom.conf
+WIDTH = 360                 # the column of cards
+GAP = 12
+
+# Colours are (red, green, blue, opacity), each 0 to 1
+THEMES = {
+    "light": dict(fill=(0.34, 0.43, 0.62, 0.38), edge=(1, 1, 1, 0.60), edge_low=(1, 1, 1, 0.15),
+                  text=(1, 1, 1, 1), dim=(1, 1, 1, 0.78), faint=(1, 1, 1, 0.40),
+                  shadow=(0.04, 0.10, 0.28, 0.30), pill=(1, 1, 1, 0.20), track=(1, 1, 1, 0.30),
+                  accent=(1.0, 0.45, 0.45, 1), go=(0.30, 0.78, 0.45, 1), stop=(1.0, 0.62, 0.25, 1)),
+    "dark": dict(fill=(0.06, 0.08, 0.22, 0.45), edge=(1, 1, 1, 0.22), edge_low=(1, 1, 1, 0.05),
+                 text=(0.96, 0.97, 1, 1), dim=(0.85, 0.88, 0.96, 0.80), faint=(0.85, 0.88, 0.96, 0.38),
+                 shadow=(0, 0, 0, 0.35), pill=(1, 1, 1, 0.10), track=(1, 1, 1, 0.20),
+                 accent=(1.0, 0.50, 0.55, 1), go=(0.30, 0.78, 0.45, 1), stop=(1.0, 0.62, 0.25, 1)),
+}
+
+
+def read(path, default=""):
+    try:
+        with open(path) as file:
+            return file.read().strip() or default
+    except OSError:
+        return default
+
+
+THEME = THEMES.get(read(f"{CONF}/appearance", "light"), THEMES["light"])
+
+
+# --- Drawing helpers ---
+
+def rounded(cr, x, y, w, h, r):
+    r = min(r, w / 2, h / 2)
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+def text(cr, x, y, words, size, colour="text", weight=Pango.Weight.NORMAL, align="left", width=None,
+         shadow=True):
+    """Writes words with their top at y. align left: x is the left edge; centre: x is the
+    middle; right: x is the right edge. Returns the width used."""
+    layout = PangoCairo.create_layout(cr)
+    font = Pango.FontDescription(FONT)
+    font.set_absolute_size(size * Pango.SCALE)
+    font.set_weight(weight)
+    layout.set_font_description(font)
+    layout.set_text(words, -1)
+    if width:
+        layout.set_width(int(width * Pango.SCALE))
+        layout.set_ellipsize(Pango.EllipsizeMode.END)
+    w = layout.get_pixel_extents()[1].width
+    left = x if align == "left" else x - w / 2 if align == "centre" else x - w
+    if shadow:
+        cr.set_source_rgba(*THEME["shadow"])
+        cr.move_to(left, y + 1)
+        PangoCairo.show_layout(cr, layout)
+    cr.set_source_rgba(*THEME[colour] if isinstance(colour, str) else colour)
+    cr.move_to(left, y)
+    PangoCairo.show_layout(cr, layout)
+    return w
+
+
+# --- Weather icons, drawn so they look the same everywhere ---
+
+SUN = (1.0, 0.82, 0.30, 1)
+MOON = (0.96, 0.94, 0.82, 1)
+CLOUD = (1, 1, 1, 0.96)
+DROP = (0.55, 0.82, 1.0, 1)
+
+
+def draw_sun(cr, x, y, s):
+    cr.set_source_rgba(*SUN)
+    cr.arc(x, y, s * 0.2, 0, 2 * math.pi)
+    cr.fill()
+    cr.set_line_width(max(1.2, s * 0.07))
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    for i in range(8):
+        a = i * math.pi / 4
+        cr.move_to(x + math.cos(a) * s * 0.31, y + math.sin(a) * s * 0.31)
+        cr.line_to(x + math.cos(a) * s * 0.44, y + math.sin(a) * s * 0.44)
+    cr.stroke()
+
+
+def draw_moon(cr, x, y, s):
+    cr.save()
+    cr.arc(x, y, s * 0.3, 0, 2 * math.pi)
+    cr.clip()
+    cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+    cr.arc(x, y, s * 0.3, 0, 2 * math.pi)
+    cr.new_sub_path()
+    cr.arc(x + s * 0.17, y - s * 0.12, s * 0.27, 0, 2 * math.pi)
+    cr.set_source_rgba(*MOON)
+    cr.fill()
+    cr.restore()
+
+
+def draw_cloud(cr, x, y, s, colour=CLOUD):
+    cr.set_source_rgba(*colour)
+    cr.arc(x - s * 0.18, y + s * 0.05, s * 0.17, 0, 2 * math.pi)
+    cr.new_sub_path()
+    cr.arc(x + s * 0.04, y - s * 0.06, s * 0.23, 0, 2 * math.pi)
+    cr.new_sub_path()
+    cr.arc(x + s * 0.25, y + s * 0.07, s * 0.15, 0, 2 * math.pi)
+    cr.fill()
+    rounded(cr, x - s * 0.35, y + s * 0.02, s * 0.75, s * 0.2, s * 0.1)
+    cr.fill()
+
+
+def weather_icon(cr, kind, x, y, s, night=False):
+    """kind: clear, partly, cloudy, fog, rain, snow, storm. x, y is the middle."""
+    if kind == "clear":
+        (draw_moon if night else draw_sun)(cr, x, y, s)
+    elif kind == "partly":
+        (draw_moon if night else draw_sun)(cr, x - s * 0.15, y - s * 0.15, s * 0.8)
+        draw_cloud(cr, x + s * 0.06, y + s * 0.08, s * 0.85)
+    elif kind == "fog":
+        cr.set_source_rgba(*CLOUD)
+        cr.set_line_width(max(1.5, s * 0.08))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        for i, (a, b) in enumerate(((-0.32, 0.3), (-0.22, 0.36), (-0.36, 0.22))):
+            cr.move_to(x + s * a, y + s * (i * 0.17 - 0.17))
+            cr.line_to(x + s * b, y + s * (i * 0.17 - 0.17))
+        cr.stroke()
+    else:
+        draw_cloud(cr, x, y - (s * 0.1 if kind != "cloudy" else 0), s)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        if kind == "rain":
+            cr.set_source_rgba(*DROP)
+            cr.set_line_width(max(1.2, s * 0.07))
+            for dx in (-0.18, 0.02, 0.22):
+                cr.move_to(x + s * dx, y + s * 0.24)
+                cr.line_to(x + s * (dx - 0.06), y + s * 0.4)
+            cr.stroke()
+        elif kind == "snow":
+            cr.set_source_rgba(*CLOUD)
+            for dx in (-0.18, 0.02, 0.22):
+                cr.arc(x + s * dx, y + s * 0.33, max(1.2, s * 0.05), 0, 2 * math.pi)
+                cr.new_sub_path()
+            cr.fill()
+        elif kind == "storm":
+            cr.set_source_rgba(*SUN)
+            for px, py in ((0.04, 0.16), (-0.1, 0.34), (0.02, 0.34), (-0.06, 0.5), (0.14, 0.28), (0.04, 0.28),
+                           (0.12, 0.16)):
+                cr.line_to(x + s * px, y + s * py)
+            cr.close_path()
+            cr.fill()
+
+
+def kind_of(code):
+    code = int(code or 0)
+    if code == 113:
+        return "clear"
+    if code == 116:
+        return "partly"
+    if code in (119, 122):
+        return "cloudy"
+    if code in (143, 248, 260):
+        return "fog"
+    if code in (200, 386, 389, 392, 395):
+        return "storm"
+    if code in (179, 182, 185, 227, 230, 317, 320, 323, 326, 329, 332, 335, 338, 350, 362, 365, 368, 371,
+                374, 377):
+        return "snow"
+    if code in (176, 263, 266, 281, 284, 293, 296, 299, 302, 305, 308, 311, 314, 353, 356, 359):
+        return "rain"
+    return "cloudy"
+
+
+# --- Cards ---
+
+class Card(Gtk.Window):
+    def __init__(self, width, height):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.width, self.height = width, height
+        self.set_title("Zack OS widget")
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_type_hint(Gdk.WindowTypeHint.DESKTOP)   # stays on the desktop, under windows
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_keep_below(True)
+        self.set_accept_focus(False)
+        self.stick()
+        self.set_app_paintable(True)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_default_size(width, height)
+        self.set_size_request(width, height)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK)
+        self.connect("draw", self.on_draw)
+        self.connect("button-press-event", self.on_click)
+        self.connect("scroll-event", self.on_scroll)
+        self.clicks, self.scrolls = [], []
+
+    def on_draw(self, _widget, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        rounded(cr, 0.5, 0.5, self.width - 1, self.height - 1, RADIUS)
+        cr.set_source_rgba(*THEME["fill"])
+        cr.fill_preserve()
+        edge = cairo.LinearGradient(0, 0, self.width, self.height)
+        edge.add_color_stop_rgba(0, *THEME["edge"])
+        edge.add_color_stop_rgba(0.55, *THEME["edge_low"])
+        edge.add_color_stop_rgba(1, *THEME["edge"][:3], THEME["edge"][3] * 0.6)
+        cr.set_source(edge)
+        cr.set_line_width(1)
+        cr.stroke()
+        self.clicks, self.scrolls = [], []
+        self.paint(cr)
+        return True
+
+    def paint(self, cr):
+        pass
+
+    def clickable(self, x, y, w, h, action):
+        self.clicks.append((x, y, w, h, action))
+
+    def scrollable(self, x, y, w, h, action):
+        self.scrolls.append((x, y, w, h, action))
+
+    def on_click(self, _widget, event):
+        for x, y, w, h, action in self.clicks:
+            if event.button == 1 and x <= event.x <= x + w and y <= event.y <= y + h:
+                action()
+                self.queue_draw()
+                return True
+        return False
+
+    def on_scroll(self, _widget, event):
+        up = event.direction == Gdk.ScrollDirection.UP or (
+            event.direction == Gdk.ScrollDirection.SMOOTH and event.get_scroll_deltas()[2] < 0)
+        if event.direction == Gdk.ScrollDirection.SMOOTH and event.get_scroll_deltas()[2] == 0:
+            return False
+        for x, y, w, h, action in self.scrolls:
+            if x <= event.x <= x + w and y <= event.y <= y + h:
+                action(1 if up else -1)
+                self.queue_draw()
+                return True
+        return False
+
+
+class Weather(Card):
+    def __init__(self):
+        super().__init__(WIDTH, 160)
+        self.data = None
+        self.load_cache()
+        threading.Thread(target=self.fetch_loop, daemon=True).start()
+
+    def load_cache(self):
+        try:
+            with open(f"{CACHE}/weather.json") as file:
+                saved = json.load(file)
+            if time.time() - saved.get("fetched", 0) < 6 * 3600:
+                self.data = saved
+        except (OSError, ValueError):
+            pass
+
+    def fetch_loop(self):
+        while True:
+            wait = 30 * 60
+            try:
+                place = read(f"{CONF}/weather-place")
+                url = f"https://wttr.in/{urllib.parse.quote(place)}?format=j1"
+                request = urllib.request.Request(url, headers={"User-Agent": "curl/8 (Zack OS widgets)"})
+                with urllib.request.urlopen(request, timeout=20) as answer:
+                    data = json.load(answer)
+                data["fetched"] = time.time()
+                data["place"] = place
+                os.makedirs(CACHE, exist_ok=True)
+                with open(f"{CACHE}/weather.json.new", "w") as file:
+                    json.dump(data, file)
+                os.replace(f"{CACHE}/weather.json.new", f"{CACHE}/weather.json")
+                self.data = data
+                GLib.idle_add(self.queue_draw)
+            except Exception:       # offline, or the weather service is busy
+                wait = 5 * 60
+            time.sleep(wait)
+
+    @staticmethod
+    def clock_hour(words):
+        """'07:58 AM' -> 7.97"""
+        try:
+            moment = datetime.datetime.strptime(words.strip(), "%I:%M %p")
+            return moment.hour + moment.minute / 60
+        except ValueError:
+            return None
+
+    def paint(self, cr):
+        if not self.data:
+            weather_icon(cr, "partly", self.width - 46, 44, 46)
+            text(cr, 18, 16, "Weather", 15, weight=Pango.Weight.SEMIBOLD)
+            text(cr, 18, 42, "Shows up once you're online", 12, "dim")
+            return
+        try:
+            now = self.data["current_condition"][0]
+            today = self.data["weather"][0]
+            sky = today.get("astronomy", [{}])[0]
+            rise = self.clock_hour(sky.get("sunrise", "")) or 7
+            set_ = self.clock_hour(sky.get("sunset", "")) or 19
+            place = self.data.get("place") or self.data["nearest_area"][0]["areaName"][0]["value"]
+            hour_now = datetime.datetime.now().hour + datetime.datetime.now().minute / 60
+            night = not rise <= hour_now < set_
+
+            text(cr, 18, 14, place.title(), 13, weight=Pango.Weight.SEMIBOLD, width=200)
+            text(cr, 15, 30, f"{now['temp_C']}°", 42, weight=Pango.Weight.LIGHT)
+            weather_icon(cr, kind_of(now["weatherCode"]), self.width - 36, 30, 34, night)
+            text(cr, self.width - 18, 52, now["weatherDesc"][0]["value"].strip(), 12, align="right",
+                 weight=Pango.Weight.MEDIUM)
+            text(cr, self.width - 18, 69, f"H:{today['maxtempC']}°  L:{today['mintempC']}°", 11, "dim",
+                 align="right")
+
+            # The next six forecasts (every three hours) from now on
+            start = datetime.datetime.now().replace(minute=0, second=0, microsecond=0)
+            slots = []
+            for day in self.data["weather"]:
+                date = datetime.date.fromisoformat(day["date"])
+                for hour in day["hourly"]:
+                    moment = datetime.datetime.combine(date, datetime.time(int(hour["time"]) // 100))
+                    if moment + datetime.timedelta(hours=3) > start:
+                        slots.append((moment, hour))
+            column = (self.width - 24) / 6
+            for i, (moment, hour) in enumerate(slots[:6]):
+                middle = 12 + column * (i + 0.5)
+                label = "Now" if i == 0 else moment.strftime("%H:00")
+                text(cr, middle, 100, label, 10, "dim", align="centre", weight=Pango.Weight.MEDIUM)
+                h = moment.hour + 1.5
+                weather_icon(cr, kind_of(hour["weatherCode"]), middle, 125, 20, not rise <= h < set_)
+                text(cr, middle, 138, f"{hour['tempC']}°", 11, align="centre", weight=Pango.Weight.MEDIUM)
+        except (KeyError, IndexError, ValueError, TypeError):
+            text(cr, 18, 16, "Weather", 15, weight=Pango.Weight.SEMIBOLD)
+            text(cr, 18, 42, "Couldn't read the forecast", 12, "dim")
+
+
+class Clock(Card):
+    def __init__(self):
+        super().__init__((WIDTH - 16) // 2, 150)
+        GLib.timeout_add(1000, self.tick)
+
+    def tick(self):
+        self.queue_draw()
+        return True
+
+    def paint(self, cr):
+        now = datetime.datetime.now()
+        # 60 ticks around the edge; the ones passed this minute light up
+        cx, cy = self.width / 2, self.height / 2
+        a, b = self.width / 2 - 12, self.height / 2 - 12
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        for i in range(60):
+            angle = 2 * math.pi * i / 60 - math.pi / 2
+            dx, dy = math.cos(angle), math.sin(angle)
+            reach = min(a / abs(dx) if dx else 1e9, b / abs(dy) if dy else 1e9)
+            length = 8 if i % 5 == 0 else 5
+            cr.move_to(cx + dx * reach, cy + dy * reach)
+            cr.line_to(cx + dx * (reach - length), cy + dy * (reach - length))
+            cr.set_line_width(2 if i % 5 == 0 else 1.3)
+            cr.set_source_rgba(*THEME["text"] if i <= now.second else THEME["faint"])
+            cr.stroke()
+        text(cr, cx, cy - 30, now.strftime("%H:%M"), 40, weight=Pango.Weight.SEMIBOLD, align="centre")
+        text(cr, cx, cy + 18, now.strftime("%a %-d %b"), 11, "dim", align="centre", weight=Pango.Weight.MEDIUM)
+
+
+class Timer(Card):
+    def __init__(self):
+        super().__init__((WIDTH - 16) // 2, 150)
+        self.minutes, self.seconds = 5, 0
+        self.ends = None          # when running: the time it finishes
+        self.left = None          # when paused: seconds still to go
+
+    def remaining(self):
+        if self.ends:
+            return max(0, math.ceil(self.ends - time.time()))
+        return self.left
+
+    def tick(self):
+        if not self.ends:
+            return False
+        if self.remaining() <= 0:
+            self.ends = None
+            self.left = None
+            subprocess.Popen(["notify-send", "--app-name=Timer", "--icon=alarm-symbolic", "--urgency=critical",
+                              "Time's up", f"Your {self.minutes} min {self.seconds:02d} sec timer has finished."])
+            for sound in ("/usr/share/sounds/freedesktop/stereo/complete.oga",
+                          "/usr/share/sounds/freedesktop/stereo/bell.oga"):
+                if os.path.exists(sound):
+                    subprocess.Popen(["paplay", sound], stderr=subprocess.DEVNULL)
+                    break
+        self.queue_draw()
+        return self.ends is not None
+
+    def play(self):
+        if self.ends:                                   # pause
+            self.left = self.remaining()
+            self.ends = None
+            return
+        total = self.left if self.left else self.minutes * 60 + self.seconds
+        if total > 0:
+            self.ends = time.time() + total
+            self.left = None
+            GLib.timeout_add(250, self.tick)
+
+    def change(self, part, step):
+        if self.ends:
+            return
+        self.left = None
+        if part == "min":
+            self.minutes = (self.minutes + step) % 100
+        else:
+            self.seconds = (self.seconds + step * 5) % 60
+
+    def paint(self, cr):
+        cx = self.width / 2
+        left = self.remaining()
+        if left is not None:
+            mins, secs = divmod(left, 60)
+        else:
+            mins, secs = self.minutes, self.seconds
+        # number, then its unit beside it: "05 min  00 sec", centred in the card
+        columns = ((cx - 44, mins, "min", 100, 1), (cx + 24, secs, "sec", 60, 5))
+        for x, value, part, wrap, unit in columns:
+            busy = left is not None
+            if not busy:
+                text(cr, x, 10, f"{(value - unit) % wrap:02d}", 13, "faint", align="centre")
+                text(cr, x, 84, f"{(value + unit) % wrap:02d}", 13, "faint", align="centre")
+            text(cr, x, 32, f"{value:02d}", 32, weight=Pango.Weight.SEMIBOLD, align="centre")
+            text(cr, x + 22, 50, part, 10, "faint")
+            if not busy:
+                self.clickable(x - 24, 4, 48, 24, lambda p=part: self.change(p, -1))
+                self.clickable(x - 24, 80, 48, 24, lambda p=part: self.change(p, 1))
+                self.scrollable(x - 30, 0, 60, 110, lambda d, p=part: self.change(p, -d))
+        # Play / pause
+        y, r = 124, 15
+        cr.arc(cx, y, r, 0, 2 * math.pi)
+        cr.set_source_rgba(*(THEME["stop"] if self.ends else THEME["go"]))
+        cr.fill()
+        cr.set_source_rgba(1, 1, 1, 1)
+        if self.ends:
+            for dx in (-4.5, 2):
+                rounded(cr, cx + dx, y - 6, 2.5, 12, 1.2)
+                cr.fill()
+        else:
+            cr.move_to(cx - 4, y - 7)
+            cr.line_to(cx + 7, y)
+            cr.line_to(cx - 4, y + 7)
+            cr.close_path()
+            cr.fill()
+        self.clickable(cx - r - 4, y - r - 4, 2 * r + 8, 2 * r + 8, self.play)
+
+
+def bank_holidays(year):
+    """England and Wales bank holidays, worked out so they need no internet."""
+    def easter(y):          # the usual (Meeus/Jones/Butcher) way of finding Easter Sunday
+        a, b, c = y % 19, y // 100, y % 100
+        d, e = b // 4, b % 4
+        f = (b + 8) // 25
+        g = (b - f + 1) // 3
+        h = (19 * a + b - d - g + 15) % 30
+        i, k = c // 4, c % 4
+        l_ = (32 + 2 * e + 2 * i - h - k) % 7
+        m = (a + 11 * h + 22 * l_) // 451
+        return datetime.date(y, (h + l_ - 7 * m + 114) // 31, (h + l_ - 7 * m + 114) % 31 + 1)
+
+    def monday(month, last=False):
+        days = [datetime.date(year, month, d) for d in range(1, calendar.monthrange(year, month)[1] + 1)]
+        mondays = [d for d in days if d.weekday() == 0]
+        return mondays[-1] if last else mondays[0]
+
+    def weekday(d):
+        while d.weekday() >= 5:
+            d += datetime.timedelta(days=1)
+        return d
+
+    e = easter(year)
+    christmas = datetime.date(year, 12, 25)
+    boxing = datetime.date(year, 12, 26)
+    if christmas.weekday() == 5:            # Saturday: Mon and Tue off
+        christmas, boxing = christmas + datetime.timedelta(2), boxing + datetime.timedelta(2)
+    elif christmas.weekday() == 6:          # Sunday: Boxing Day stays Monday, Christmas moves to Tuesday
+        christmas = christmas + datetime.timedelta(2)
+    elif boxing.weekday() == 5:
+        boxing += datetime.timedelta(2)
+    return [
+        ("New Year's Day", weekday(datetime.date(year, 1, 1))),
+        ("Good Friday", e - datetime.timedelta(days=2)),
+        ("Easter Monday", e + datetime.timedelta(days=1)),
+        ("Early May bank holiday", monday(5)),
+        ("Spring bank holiday", monday(5, last=True)),
+        ("Summer bank holiday", monday(8, last=True)),
+        ("Christmas Day", christmas),
+        ("Boxing Day", boxing),
+    ]
+
+
+class Calendar(Card):
+    def __init__(self):
+        super().__init__(WIDTH, 170)
+        self.day = datetime.date.today()
+        GLib.timeout_add_seconds(60, self.tick)
+
+    def tick(self):
+        if datetime.date.today() != self.day:
+            self.day = datetime.date.today()
+            self.queue_draw()
+        return True
+
+    def paint(self, cr):
+        today = datetime.date.today()
+        # Upcoming bank holidays
+        text(cr, 16, 14, "Upcoming", 11, "dim", weight=Pango.Weight.MEDIUM)
+        coming = sorted(h for y in (today.year, today.year + 1) for h in
+                        ((d, n) for n, d in bank_holidays(y)) if h[0] >= today)[:3]
+        for i, (date, name) in enumerate(coming):
+            y = 36 + i * 38
+            rounded(cr, 12, y, 150, 32, 9)
+            cr.set_source_rgba(*THEME["pill"])
+            cr.fill()
+            text(cr, 22, y + 3, name, 11, weight=Pango.Weight.SEMIBOLD, width=130, shadow=False)
+            when = "Today" if date == today else "Tomorrow" if date == today + datetime.timedelta(1) \
+                else date.strftime("%a %-d %b")
+            text(cr, 22, y + 17, when, 9.5, "dim", shadow=False)
+        # This month
+        left, column = 176, 24.5
+        text(cr, left + 2, 14, today.strftime("%B").upper(), 11, "accent", weight=Pango.Weight.BOLD)
+        for i, letter in enumerate("MTWTFSS"):
+            text(cr, left + column * (i + 0.5), 34, letter, 9.5, "faint", align="centre",
+                 weight=Pango.Weight.SEMIBOLD)
+        for row, week in enumerate(calendar.Calendar(0).monthdayscalendar(today.year, today.month)):
+            for i, day in enumerate(week):
+                if not day:
+                    continue
+                x, y = left + column * (i + 0.5), 52 + row * 19
+                if day == today.day:
+                    cr.arc(x, y + 7.5, 9.5, 0, 2 * math.pi)
+                    cr.set_source_rgba(*THEME["text"])
+                    cr.fill()
+                    text(cr, x, y, str(day), 11, (0.12, 0.2, 0.45, 1), align="centre", weight=Pango.Weight.BOLD,
+                         shadow=False)
+                else:
+                    text(cr, x, y, str(day), 11, "faint" if i >= 5 else "text", align="centre",
+                         weight=Pango.Weight.SEMIBOLD)
+
+
+class Music(Card):
+    def __init__(self):
+        super().__init__(WIDTH, 130)
+        self.now = {}
+        self.art_url, self.art = None, None
+        threading.Thread(target=self.watch, daemon=True).start()
+
+    def watch(self):
+        fields = "{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}\t{{position}}"
+        while True:
+            try:
+                out = subprocess.run(["playerctl", "metadata", "--format", fields], capture_output=True,
+                                     text=True, timeout=4).stdout.rstrip("\n")
+            except (OSError, subprocess.TimeoutExpired):
+                out = ""
+            parts = out.split("\t")
+            now = dict(zip(("status", "title", "artist", "art", "length", "position"), parts)) \
+                if len(parts) == 6 else {}
+            if now.get("art") != self.art_url:
+                self.art_url = now.get("art")
+                self.art = self.load_art(self.art_url)
+            if now != self.now or now.get("status") == "Playing":
+                self.now = now
+                GLib.idle_add(self.queue_draw)
+            time.sleep(1)
+
+    @staticmethod
+    def load_art(url):
+        if not url:
+            return None
+        try:
+            if url.startswith("file://"):
+                path = urllib.parse.unquote(url[7:])
+            elif url.startswith(("http://", "https://")):
+                os.makedirs(f"{CACHE}/art", exist_ok=True)
+                path = f"{CACHE}/art/{hashlib.sha1(url.encode()).hexdigest()}"
+                if not os.path.exists(path):
+                    with urllib.request.urlopen(url, timeout=10) as answer, open(path, "wb") as file:
+                        file.write(answer.read(5_000_000))
+            else:
+                return None
+            return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 98, 98, False)
+        except Exception:
+            return None
+
+    @staticmethod
+    def player(command):
+        subprocess.Popen(["playerctl", command], stderr=subprocess.DEVNULL)
+
+    def paint(self, cr):
+        now = self.now
+        playing = now.get("status") == "Playing"
+        # Cover art, or a soft gradient with a note on it
+        rounded(cr, 16, 16, 98, 98, 14)
+        if self.art:
+            cr.save()
+            cr.clip()
+            Gdk.cairo_set_source_pixbuf(cr, self.art, 16, 16)
+            cr.paint()
+            cr.restore()
+        else:
+            glow = cairo.LinearGradient(16, 16, 114, 114)
+            glow.add_color_stop_rgba(0, 0.78, 0.72, 1.0, 0.85)
+            glow.add_color_stop_rgba(1, 0.45, 0.62, 1.0, 0.85)
+            cr.set_source(glow)
+            cr.fill()
+            text(cr, 65, 38, "♪", 40, (1, 1, 1, 0.9), align="centre", shadow=False)
+        middle = (130 + self.width - 16) / 2
+        width = self.width - 16 - 130
+        if now.get("title"):
+            text(cr, middle, 16, now["title"], 14, weight=Pango.Weight.SEMIBOLD, align="centre", width=width)
+            text(cr, middle, 36, now.get("artist") or "", 11, "dim", align="centre", width=width)
+        else:
+            text(cr, middle, 16, "Nothing playing", 14, weight=Pango.Weight.SEMIBOLD, align="centre")
+            text(cr, middle, 36, "Play some music to see it here", 11, "dim", align="centre")
+        colour = THEME["text"] if now else THEME["faint"]
+        y = 74
+        cr.set_source_rgba(*colour)
+        for direction, x in ((-1, middle - 46), (1, middle + 46)):     # back and next
+            for shift in (0, 9):
+                tip = x + direction * (shift + 4)
+                cr.move_to(tip, y)
+                cr.line_to(tip - direction * 10, y - 7)
+                cr.line_to(tip - direction * 10, y + 7)
+                cr.close_path()
+            cr.fill()
+        if playing:
+            for dx in (-7, 2):
+                rounded(cr, middle + dx, y - 10, 5, 20, 2)
+                cr.fill()
+        else:
+            cr.move_to(middle - 7, y - 11)
+            cr.line_to(middle + 10, y)
+            cr.line_to(middle - 7, y + 11)
+            cr.close_path()
+            cr.fill()
+        if now:
+            self.clickable(middle - 66, y - 16, 40, 32, lambda: self.player("previous"))
+            self.clickable(middle - 20, y - 16, 40, 32, lambda: self.player("play-pause"))
+            self.clickable(middle + 26, y - 16, 40, 32, lambda: self.player("next"))
+        # How far through the song
+        try:
+            length = int(now.get("length") or 0) / 1e6
+            position = int(now.get("position") or 0) / 1e6
+        except ValueError:
+            length = position = 0
+        bar_left, bar_y = 130, 104
+        rounded(cr, bar_left, bar_y, width, 4, 2)
+        cr.set_source_rgba(*THEME["track"])
+        cr.fill()
+        if length > 0:
+            rounded(cr, bar_left, bar_y, max(4, width * min(1, position / length)), 4, 2)
+            cr.set_source_rgba(*THEME["text"])
+            cr.fill()
+            text(cr, bar_left, bar_y + 8, "%d:%02d" % divmod(int(position), 60), 9.5, "dim")
+            text(cr, bar_left + width, bar_y + 8, "%d:%02d" % divmod(int(length), 60), 9.5, "dim", align="right")
+
+
+class Widgets:
+    def __init__(self):
+        # Top to bottom; a row is cards side by side
+        self.rows = [[Weather()], [Clock(), Timer()], [Calendar()], [Music()]]
+        screen = Gdk.Screen.get_default()
+        screen.connect("monitors-changed", lambda *_: self.place())
+        screen.connect("size-changed", lambda *_: self.place())
+        self.place()
+
+    def place(self):
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        area = monitor.get_workarea()
+        x0, y = area.x + 20, area.y + 16
+        bottom = area.y + area.height - 12
+        for row in self.rows:
+            height = max(card.height for card in row)
+            fits = y + height <= bottom          # small screens: leave off what doesn't fit
+            x = x0
+            for card in row:
+                if fits:
+                    card.move(x, y)
+                    card.show_all()
+                else:
+                    card.hide()
+                x += card.width + 16
+            if fits:
+                y += height + GAP
+        return False
+
+
+if __name__ == "__main__":
+    if os.path.exists(f"{CONF}/no-widgets"):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
+    signal.signal(signal.SIGINT, lambda *_: Gtk.main_quit())
+    Widgets()
+    Gtk.main()

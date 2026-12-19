@@ -1,1 +1,1 @@
-Fixes the plugin (null) message after the new look
+Richer glass widgets: hourly weather, clock, timer, holidays and music controls

@@ -19,6 +19,7 @@
       <property name="plugin-ids" type="array">
         <value type="int" value="1"/>
         <value type="int" value="2"/>
+        <value type="int" value="9"/>
         <value type="int" value="3"/>
         <value type="int" value="4"/>
         <value type="int" value="5"/>
@@ -86,5 +87,14 @@
       <property name="digital-time-font" type="string" value="Noto Sans 10"/>
     </property>
     <property name="plugin-8" type="string" value="docklike"/>
+    <!-- The weather beside the status icons. Newer versions of this add-on read these
+         settings; older ones read xfce4/panel/genmon-9.rc next to docklike.rc. -->
+    <property name="plugin-9" type="string" value="genmon">
+      <property name="command" type="string" value="/usr/libexec/mydistro/topbar-weather"/>
+      <property name="use-label" type="bool" value="false"/>
+      <property name="text" type="string" value=""/>
+      <property name="update-period" type="int" value="120000"/>
+      <property name="font" type="string" value="Noto Sans 10"/>
+    </property>
   </property>
 </channel>

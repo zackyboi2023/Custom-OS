@@ -86,6 +86,8 @@
   <property name="desktop-icons" type="empty">
     <property name="style" type="int" value="2"/>
     <property name="icon-size" type="uint" value="60"/>
+    <!-- 2: icons line up from the top right, leaving the left for the widgets -->
+    <property name="gravity" type="int" value="2"/>
     <property name="file-icons" type="empty">
       <property name="show-filesystem" type="bool" value="false"/>
       <property name="show-home" type="bool" value="true"/>

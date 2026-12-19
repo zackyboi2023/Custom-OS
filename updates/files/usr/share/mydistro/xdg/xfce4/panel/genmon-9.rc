@@ -1,0 +1,5 @@
+Command=/usr/libexec/mydistro/topbar-weather
+UseLabel=0
+Text=
+UpdatePeriod=120000
+Font=Noto Sans 10
