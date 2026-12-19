@@ -37,7 +37,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 GLib.set_prgname("zackos-widgets")
 Gdk.set_program_class("Zackos-widgets")     # picom gives this class frosted glass
@@ -69,6 +69,30 @@ def read(path, default=""):
             return file.read().strip() or default
     except OSError:
         return default
+
+
+def launch(command):
+    """Starts an app without waiting for it, so the widgets never freeze."""
+    try:
+        subprocess.Popen(command, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def open_web(url):
+    launch(["xdg-open", url])
+
+
+def installed_app(*names):
+    """The first of these apps (.desktop names) that is installed, or None."""
+    for name in names:
+        try:
+            info = Gio.DesktopAppInfo.new(name)
+        except TypeError:
+            info = None
+        if info:
+            return info
+    return None
 
 
 THEME = THEMES.get(read(f"{CONF}/appearance", "light"), THEMES["light"])
@@ -238,10 +262,14 @@ class Card(Gtk.Window):
             self.set_visual(visual)
         self.set_default_size(width, height)
         self.set_size_request(width, height)
-        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK |
+                        Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
         self.connect("draw", self.on_draw)
         self.connect("button-press-event", self.on_click)
         self.connect("scroll-event", self.on_scroll)
+        self.connect("motion-notify-event", self.on_move)
+        self.connect("leave-notify-event", lambda *_: self.set_hand(False))
+        self.hand = False
         self.clicks, self.scrolls = [], []
 
     def on_draw(self, _widget, cr):
@@ -272,6 +300,17 @@ class Card(Gtk.Window):
     def scrollable(self, x, y, w, h, action):
         self.scrolls.append((x, y, w, h, action))
 
+    def set_hand(self, hand):
+        """A pointing hand over things you can click."""
+        if hand != self.hand and self.get_window():
+            self.hand = hand
+            cursor = Gdk.Cursor.new_from_name(self.get_display(), "pointer") if hand else None
+            self.get_window().set_cursor(cursor)
+
+    def on_move(self, _widget, event):
+        self.set_hand(any(x <= event.x <= x + w and y <= event.y <= y + h for x, y, w, h, _ in self.clicks))
+        return False
+
     def on_click(self, _widget, event):
         for x, y, w, h, action in self.clicks:
             if event.button == 1 and x <= event.x <= x + w and y <= event.y <= y + h:
@@ -296,6 +335,7 @@ class Card(Gtk.Window):
 class Weather(Card):
     def __init__(self):
         super().__init__(WIDTH, 160)
+        self.set_tooltip_text("Open the forecast on BBC Weather")
         self.data = None
         self.load_cache()
         threading.Thread(target=self.fetch_loop, daemon=True).start()
@@ -320,6 +360,7 @@ class Weather(Card):
                     data = json.load(answer)
                 data["fetched"] = time.time()
                 data["place"] = place
+                data["bbc"] = self.bbc_page(data)
                 os.makedirs(CACHE, exist_ok=True)
                 with open(f"{CACHE}/weather.json.new", "w") as file:
                     json.dump(data, file)
@@ -331,6 +372,46 @@ class Weather(Card):
             time.sleep(wait)
 
     @staticmethod
+    def bbc_page(data):
+        """The BBC Weather page for the place. BBC Weather pages are numbered with GeoNames
+        place numbers (bbc.co.uk/weather/2643743 is London); Open-Meteo's free place search
+        gives the same numbers. Remembered per place, so it's looked up only once."""
+        try:
+            place = data.get("place") or data["nearest_area"][0]["areaName"][0]["value"]
+            country = data["nearest_area"][0]["country"][0]["value"]
+        except (KeyError, IndexError):
+            return None
+        known = {}
+        try:
+            with open(f"{CACHE}/bbc-places.json") as file:
+                known = json.load(file)
+        except (OSError, ValueError):
+            pass
+        key = f"{place}|{country}".lower()
+        if key not in known:
+            url = ("https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&format=json&name="
+                   + urllib.parse.quote(place))
+            request = urllib.request.Request(url, headers={"User-Agent": "Zack OS widgets"})
+            try:
+                with urllib.request.urlopen(request, timeout=15) as answer:
+                    found = json.load(answer).get("results") or []
+            except Exception:
+                return None
+            same_country = [r for r in found if r.get("country", "").lower() == country.lower()]
+            best = (same_country or found or [None])[0]
+            known[key] = best["id"] if best else None
+            try:
+                os.makedirs(CACHE, exist_ok=True)
+                with open(f"{CACHE}/bbc-places.json", "w") as file:
+                    json.dump(known, file)
+            except OSError:
+                pass
+        return f"https://www.bbc.co.uk/weather/{known[key]}" if known[key] else None
+
+    def open_forecast(self):
+        open_web((self.data or {}).get("bbc") or "https://www.bbc.co.uk/weather")
+
+    @staticmethod
     def clock_hour(words):
         """'07:58 AM' -> 7.97"""
         try:
@@ -340,6 +421,7 @@ class Weather(Card):
             return None
 
     def paint(self, cr):
+        self.clickable(0, 0, self.width, self.height, self.open_forecast)      # the whole card
         if not self.data:
             weather_icon(cr, "partly", self.width - 46, 44, 46)
             text(cr, 18, 16, "Weather", 15, weight=Pango.Weight.SEMIBOLD)
@@ -458,25 +540,124 @@ def bank_holidays(year):
     ]
 
 
+# Your own events, from GNOME Calendar's "Personal" calendar (on this computer)
+EVENTS_FILE = os.path.join(os.environ.get("XDG_DATA_HOME") or f"{HOME}/.local/share",
+                           "evolution", "calendar", "system", "calendar.ics")
+
+
+def read_events(path, start, days=60):
+    """Events from an .ics calendar file between start and start + days, as
+    [(date, time or None, name)]. Handles one-off events and simple repeats
+    (daily, weekly, monthly, yearly); anything fancier shows its first date."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            lines = file.read().replace("\r\n", "\n").replace("\n ", "").replace("\n\t", "").split("\n")
+    except OSError:
+        return []
+    end = start + datetime.timedelta(days=days)
+    found, event = [], None
+    for line in lines:
+        if line == "BEGIN:VEVENT":
+            event = {}
+        elif line == "END:VEVENT" and event is not None:
+            found.extend(occurrences(event, start, end))
+            event = None
+        elif event is not None and ":" in line:
+            key, value = line.split(":", 1)
+            name, _, params = key.partition(";")
+            event[name.upper()] = (value, params)
+    return sorted(found, key=lambda e: (e[0], e[1] or datetime.time(0)))
+
+
+def occurrences(event, start, end):
+    if "DTSTART" not in event or "RECURRENCE-ID" in event or event.get("STATUS", ("",))[0] == "CANCELLED":
+        return []
+    value, params = event["DTSTART"]
+    try:
+        if len(value) == 8:                                 # all day: 20261225
+            first, at = datetime.datetime.strptime(value, "%Y%m%d").date(), None
+        else:                                               # 20261225T183000 (Z means UTC)
+            moment = datetime.datetime.strptime(value[:15], "%Y%m%dT%H%M%S")
+            if value.endswith("Z"):
+                moment = moment.replace(tzinfo=datetime.timezone.utc).astimezone().replace(tzinfo=None)
+            first, at = moment.date(), moment.time()
+    except ValueError:
+        return []
+    name = event.get("SUMMARY", ("(No title)",))[0]
+    name = name.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").replace("\\\\", "\\")
+    rule = dict(part.split("=", 1) for part in event.get("RRULE", ("",))[0].split(";") if "=" in part)
+    if not rule:
+        return [(first, at, name)] if start <= first < end else []
+    step = int(rule.get("INTERVAL", "1") or 1)
+    count = int(rule.get("COUNT", "0") or 0)
+    until = rule.get("UNTIL", "")[:8]
+    until = datetime.datetime.strptime(until, "%Y%m%d").date() if len(until) == 8 else None
+    freq = rule.get("FREQ")
+    if freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY"):
+        return [(first, at, name)] if start <= first < end else []
+    found, made = [], 0
+    for n in range(5000):
+        if freq == "DAILY":
+            day = first + datetime.timedelta(days=step * n)
+        elif freq == "WEEKLY":
+            day = first + datetime.timedelta(weeks=step * n)
+        else:
+            months = step * n * (12 if freq == "YEARLY" else 1)
+            year, month = first.year + (first.month - 1 + months) // 12, (first.month - 1 + months) % 12 + 1
+            if first.day > calendar.monthrange(year, month)[1]:
+                continue                                    # no 31st (or 29 Feb) that month: skipped
+            day = first.replace(year=year, month=month)
+        if day >= end or (until and day > until) or (count and made >= count):
+            break
+        made += 1
+        if day >= start:
+            found.append((day, at, name))
+    return found
+
+
+def open_calendar(date=None):
+    """GNOME Calendar, on a day if one is given."""
+    if installed_app("org.gnome.Calendar.desktop"):
+        launch(["gnome-calendar"] + (["--date", date.isoformat()] if date else []))
+
+
 class Calendar(Card):
     def __init__(self):
         super().__init__(WIDTH, 170)
         self.day = datetime.date.today()
-        GLib.timeout_add_seconds(60, self.tick)
+        self.events, self.stamp = [], None
+        self.load_events()
+        GLib.timeout_add_seconds(30, self.tick)
+
+    def load_events(self):
+        try:
+            stamp = os.stat(EVENTS_FILE).st_mtime
+        except OSError:
+            stamp = None
+        if stamp != self.stamp or self.day != datetime.date.today():
+            self.stamp = stamp
+            self.events = read_events(EVENTS_FILE, datetime.date.today().replace(day=1), days=100)
+            return True
+        return False
 
     def tick(self):
-        if datetime.date.today() != self.day:
+        changed = self.load_events()
+        if changed or datetime.date.today() != self.day:
             self.day = datetime.date.today()
             self.queue_draw()
         return True
 
     def paint(self, cr):
         today = datetime.date.today()
-        # Upcoming bank holidays
+        now = datetime.datetime.now()
+        # Coming up: your events (not ones already over today) and bank holidays
         text(cr, 16, 14, "Upcoming", 11, "dim", weight=Pango.Weight.MEDIUM)
-        coming = sorted(h for y in (today.year, today.year + 1) for h in
-                        ((d, n) for n, d in bank_holidays(y)) if h[0] >= today)[:3]
-        for i, (date, name) in enumerate(coming):
+        self.clickable(12, 8, 150, 22, open_calendar)
+        coming = [(d, t, n) for d, t, n in self.events
+                  if d > today or (d == today and (t is None or t >= now.time()))]
+        coming += [(d, None, n) for y in (today.year, today.year + 1) for n, d in bank_holidays(y) if d >= today]
+        coming.sort(key=lambda e: (e[0], e[1] or datetime.time(0)))
+        for i, (date, at, name) in enumerate(coming[:3]):
             y = 36 + i * 38
             rounded(cr, 12, y, 150, 32, 9)
             cr.set_source_rgba(*THEME["pill"])
@@ -484,10 +665,15 @@ class Calendar(Card):
             text(cr, 22, y + 3, name, 11, weight=Pango.Weight.SEMIBOLD, width=130, shadow=False)
             when = "Today" if date == today else "Tomorrow" if date == today + datetime.timedelta(1) \
                 else date.strftime("%a %-d %b")
-            text(cr, 22, y + 17, when, 9.5, "dim", shadow=False)
-        # This month
+            if at:
+                when += at.strftime(", %H:%M")
+            text(cr, 22, y + 17, when, 9.5, "dim", shadow=False, width=130)
+            self.clickable(12, y, 150, 32, lambda d=date: open_calendar(d))
+        # This month; days with your events get a dot
+        busy = {d for d, _, _ in self.events}
         left, column = 176, 24.5
         text(cr, left + 2, 14, today.strftime("%B").upper(), 11, "accent", weight=Pango.Weight.BOLD)
+        self.clickable(left, 8, 170, 22, open_calendar)
         for i, letter in enumerate("MTWTFSS"):
             text(cr, left + column * (i + 0.5), 34, letter, 9.5, "faint", align="centre",
                  weight=Pango.Weight.SEMIBOLD)
@@ -496,6 +682,7 @@ class Calendar(Card):
                 if not day:
                     continue
                 x, y = left + column * (i + 0.5), 52 + row * 19
+                date = today.replace(day=day)
                 if day == today.day:
                     cr.arc(x, y + 7.5, 9.5, 0, 2 * math.pi)
                     cr.set_source_rgba(*THEME["text"])
@@ -505,6 +692,11 @@ class Calendar(Card):
                 else:
                     text(cr, x, y, str(day), 11, "faint" if i >= 5 else "text", align="centre",
                          weight=Pango.Weight.SEMIBOLD)
+                if date in busy:
+                    cr.arc(x, y + 17.5, 1.6, 0, 2 * math.pi)
+                    cr.set_source_rgba(*THEME["accent"])
+                    cr.fill()
+                self.clickable(x - 11, y - 2, 22, 19, lambda d=date: open_calendar(d))
 
 
 class Music(Card):
@@ -517,24 +709,78 @@ class Music(Card):
         self.art_url, self.art = None, None
         threading.Thread(target=self.watch, daemon=True).start()
 
+    # Friendly names for the apps that play music (the start of their MPRIS name)
+    APPS = {"spotify": "Spotify", "firefox": "Firefox", "chromium": "Chromium", "chrome": "Chrome",
+            "brave": "Brave", "vivaldi": "Vivaldi", "msedge": "Edge", "vlc": "VLC", "rhythmbox": "Rhythmbox",
+            "lollypop": "Lollypop", "audacious": "Audacious", "clementine": "Clementine",
+            "strawberry": "Strawberry", "elisa": "Elisa", "totem": "Videos", "celluloid": "Celluloid",
+            "mpv": "mpv", "kdeconnect": "Phone"}
+
     def watch(self):
-        fields = "{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}\t{{position}}"
+        """Every second: what each player is doing. Follows whichever started playing most
+        recently, so Spotify, YouTube in the browser and other apps all just work."""
+        fields = ("{{playerInstance}}\t{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}"
+                  "\t{{mpris:length}}\t{{position}}\t{{xesam:url}}")
+        names = ("player", "app", "status", "title", "artist", "art", "length", "position", "url")
+        was_playing = set()
+        self.chosen = None
         while True:
             try:
-                out = subprocess.run(["playerctl", "metadata", "--format", fields], capture_output=True,
-                                     text=True, timeout=4).stdout.rstrip("\n")
+                out = subprocess.run(["playerctl", "--all-players", "metadata", "--format", fields],
+                                     capture_output=True, text=True, timeout=4).stdout
             except (OSError, subprocess.TimeoutExpired):
                 out = ""
-            parts = out.split("\t")
-            now = dict(zip(("status", "title", "artist", "art", "length", "position"), parts)) \
-                if len(parts) == 6 else {}
-            if now.get("art") != self.art_url:
-                self.art_url = now.get("art")
-                self.art = self.load_art(self.art_url)
+            players = {}
+            for line in out.splitlines():
+                parts = line.split("\t")
+                if len(parts) == len(names) and parts[0]:
+                    players[parts[0]] = dict(zip(names, parts))
+            playing = {name for name, p in players.items() if p["status"] == "Playing"}
+            started = playing - was_playing
+            was_playing = playing
+            if started:
+                self.chosen = sorted(started)[0]
+            elif self.chosen not in players or (self.chosen not in playing and playing):
+                self.chosen = (sorted(playing) or sorted(players) or [None])[0]
+            now = players.get(self.chosen, {})
+            art = now.get("art", "").replace("https://open.spotify.com/image/", "https://i.scdn.co/image/")
+            if art != self.art_url:
+                self.art_url = art
+                self.art = self.load_art(art)
             if now != self.now or now.get("status") == "Playing":
                 self.now = now
                 GLib.idle_add(self.queue_draw)
             time.sleep(1)
+
+    def source(self):
+        """Where the music is coming from, for the small label: Spotify, YouTube, ..."""
+        url = self.now.get("url", "")
+        if "music.youtube.com" in url:
+            return "YouTube Music"
+        if "youtube.com" in url or "youtu.be" in url:
+            return "YouTube"
+        if "open.spotify.com" in url:
+            return "Spotify"
+        app = self.now.get("app", "")
+        return self.APPS.get(app.split(".")[0], app.split(".")[0].capitalize())
+
+    @staticmethod
+    def music_app_label():
+        if installed_app("spotify.desktop", "com.spotify.Client.desktop", "spotify_spotify.desktop"):
+            return "Open Spotify"
+        return "Open YouTube Music"
+
+    def open_player(self):
+        """Brings the playing app to the front, or opens a music app if nothing is playing."""
+        if self.now.get("player"):
+            launch(["gdbus", "call", "--session", "--dest", f"org.mpris.MediaPlayer2.{self.now['player']}",
+                    "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.mpris.MediaPlayer2.Raise"])
+            return
+        app = installed_app("spotify.desktop", "com.spotify.Client.desktop", "spotify_spotify.desktop")
+        if app:
+            app.launch([], None)
+        else:
+            open_web("https://music.youtube.com")
 
     def load_art(self, url):
         if not url:
@@ -554,9 +800,9 @@ class Music(Card):
         except Exception:
             return None
 
-    @staticmethod
-    def player(command):
-        subprocess.Popen(["playerctl", command], stderr=subprocess.DEVNULL)
+    def player(self, command):
+        if self.now.get("player"):
+            launch(["playerctl", "--player", self.now["player"], command])
 
     def paint(self, cr):
         now = self.now
@@ -580,15 +826,19 @@ class Music(Card):
         # Beside the cover: how far through
         try:
             length = int(now.get("length") or 0) / 1e6
-            position = int(now.get("position") or 0) / 1e6
+            position = min(int(now.get("position") or 0) / 1e6, length)
         except ValueError:
             length = position = 0
         side = 14 + art + 10
         if length > 0:
-            text(cr, side, 18, "%d:%02d" % divmod(int(position), 60), 17, weight=Pango.Weight.SEMIBOLD)
-            text(cr, side, 42, "of %d:%02d" % divmod(int(length), 60), 10, "dim")
+            text(cr, side, 14, "%d:%02d" % divmod(int(position), 60), 17, weight=Pango.Weight.SEMIBOLD)
+            text(cr, side, 37, "of %d:%02d" % divmod(int(length), 60), 10, "dim")
         else:
-            text(cr, side, 22, "Music", 14, weight=Pango.Weight.SEMIBOLD)
+            text(cr, side, 18, "Music", 14, weight=Pango.Weight.SEMIBOLD)
+        text(cr, side, 54 if length > 0 else 38, self.source() if now else self.music_app_label(),
+             9.5, "faint" if length > 0 else "dim", width=self.width - side - 10)
+        # The cover and song open the app; with nothing playing they open Spotify (or YouTube Music)
+        self.clickable(0, 0, self.width, 118, self.open_player)
         width = self.width - 28
         rounded(cr, 14, 80, width, 3, 1.5)
         cr.set_source_rgba(*THEME["track"])

@@ -1,1 +1,1 @@
-Welcome card in a new language each sign-in, and a small music widget
+Clickable widgets: BBC Weather, any music app, and a Calendar app

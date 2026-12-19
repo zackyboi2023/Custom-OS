@@ -32,12 +32,21 @@ STATE = f"{HOME}/.local/state/mydistro/desktop-shortcuts.json"
 TURNED_OFF = f"{HOME}/.config/mydistro/no-desktop-shortcuts"
 
 
+def installing():
+    """True while Debian's installer is running. During a Zack OS update, the apps it
+    brings (like Calendar) arrive a moment before the update knows they're its own,
+    so icons wait until it's all done."""
+    return subprocess.run(["pgrep", "-x", "dpkg"], capture_output=True).returncode == 0
+
+
 def settled():
     """Wait for the installer to finish writing. Returns the folders' timestamps."""
     before = None
-    while (now := stamps()) != before:
+    waited = 0
+    while (now := stamps()) != before or (installing() and waited < 3600):
         before = now
         time.sleep(3)
+        waited += 3
     return now
 
 
