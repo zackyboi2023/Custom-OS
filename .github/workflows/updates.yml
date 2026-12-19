@@ -55,7 +55,10 @@ jobs:
               echo "::error::Version $version isn't on the update site, so it can't go to everyone"; exit 1
             fi
           done
-          if [ "$old_stable" != 0 ]; then cp "dist/published/mydistro-desktop_${old_stable}_all.deb" dist/previous.deb; fi
+          # For testing an update from what devices have now
+          if [ "$old_stable" != 0 ]; then
+            curl -fsSL -o dist/previous.deb "$url/pool/mydistro-desktop_${old_stable}_all.deb"
+          fi
           if dpkg --compare-versions "$stable" gt "$new"; then
             echo "::error::Everyone would get $stable, which is newer than this push ($new)"; exit 1
           fi
