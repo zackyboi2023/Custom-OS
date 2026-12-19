@@ -1,0 +1,3 @@
+// Make a restore point before installing a new version of this OS, and before
+// other updates if the last one is over a week old. See Control Panel > Updates.
+DPkg::Pre-Install-Pkgs { "/usr/libexec/mydistro/restore-points before-update || true"; };

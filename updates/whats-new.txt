@@ -1,1 +1,1 @@
-Text and progress on the boot screen
+Security page, System Restore, battery settings, night light and Flathub

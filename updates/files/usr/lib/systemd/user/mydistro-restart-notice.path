@@ -1,0 +1,6 @@
+[Unit]
+Description=Notice when a restart is needed to finish updating
+ConditionUser=!@system
+
+[Path]
+PathExists=/run/reboot-required

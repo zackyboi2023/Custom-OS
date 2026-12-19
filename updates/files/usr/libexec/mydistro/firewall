@@ -1,0 +1,7 @@
+#!/bin/sh
+# firewall on|off   (run as root through pkexec by Control Panel > Security)
+case "$1" in
+    on)  exec ufw --force enable ;;
+    off) exec ufw disable ;;
+    *)   echo "Usage: firewall on|off" >&2; exit 2 ;;
+esac

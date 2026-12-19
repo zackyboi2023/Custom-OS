@@ -1,0 +1,11 @@
+#!/bin/sh
+# update-channel early|normal   (run as root through pkexec by the Control Panel)
+# Early adds the "beta" part of the update site, where new versions arrive first.
+set -e
+file=/etc/apt/sources.list.d/mydistro-early.sources
+case "$1" in
+    early)  sed 's/^Suites:.*/Suites: beta/' /etc/apt/sources.list.d/mydistro.sources > "$file"
+            chmod 644 "$file" ;;
+    normal) rm -f "$file" ;;
+    *)      echo "Usage: update-channel early|normal" >&2; exit 2 ;;
+esac

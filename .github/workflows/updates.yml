@@ -31,17 +31,39 @@ jobs:
         run: |
           url="$(sed -n 's/^URIs: *//p' updates/mydistro.sources)"
           new="$(dpkg-deb -f dist/mydistro-desktop_*.deb Version)"
-          code="$(curl -sL -o live -w '%{http_code}' "$url/dists/stable/main/binary-amd64/Packages")"
-          case "$code" in
-            200) old="$(sed -n 's/^Version: //p' live)"
-                 curl -fsSL -o dist/previous.deb "$url/pool/mydistro-desktop_${old}_all.deb" ;;
-            404) old=0 ;;   # nothing published yet
-            *)   echo "Could not read the update site (HTTP $code)"; exit 1 ;;
-          esac
-          echo "Published: $old   This push: $new"
+          # What every device gets. release.sh writes it; "--early" releases leave it alone.
+          stable="$(cat updates/stable-version 2>/dev/null || echo "$new")"
+          published() {     # the version on the live update site, or 0
+            code="$(curl -sL -o live -w '%{http_code}' "$url/dists/$1/main/binary-amd64/Packages")"
+            case "$code" in
+              200) sed -n 's/^Version: //p' live ;;
+              404) echo 0 ;;
+              *)   echo "Could not read the update site (HTTP $code)" >&2; return 1 ;;
+            esac
+          }
+          old_stable="$(published stable)"
+          old_beta="$(published beta)"
+          [ "$old_beta" != 0 ] || old_beta="$old_stable"    # from before there were two
+          echo "Published: everyone $old_stable, early $old_beta.  This push: everyone $stable, early $new"
+          mkdir -p dist/published
+          # A version that's already out is sent again exactly as it was, not rebuilt
+          for version in $(printf '%s\n' "$stable" "$new" | sort -u); do
+            if [ "$version" = "$old_stable" ] || [ "$version" = "$old_beta" ]; then
+              curl -fsSL -o "dist/published/mydistro-desktop_${version}_all.deb" \
+                "$url/pool/mydistro-desktop_${version}_all.deb"
+            elif [ "$version" != "$new" ]; then
+              echo "::error::Version $version isn't on the update site, so it can't go to everyone"; exit 1
+            fi
+          done
+          if [ "$old_stable" != 0 ]; then cp "dist/published/mydistro-desktop_${old_stable}_all.deb" dist/previous.deb; fi
+          if dpkg --compare-versions "$stable" gt "$new"; then
+            echo "::error::Everyone would get $stable, which is newer than this push ($new)"; exit 1
+          fi
+          echo "STABLE=$stable" >> "$GITHUB_ENV"
+          echo "BETA=$new" >> "$GITHUB_ENV"
           if [ ! -f updates/signing-key.asc ]; then
             echo "::notice::Not publishing: run updates/setup.sh first"
-          elif dpkg --compare-versions "$new" gt "$old"; then
+          elif dpkg --compare-versions "$new" gt "$old_beta" || [ "$stable" != "$old_stable" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -61,7 +83,7 @@ jobs:
             lsinitramfs /boot/initrd.img-* > /tmp/startup-files
             grep "themes/mydistro/logo.png" /tmp/startup-files
             grep "plymouth/script.so" /tmp/startup-files
-            PYTHONPYCACHEPREFIX=/tmp python3 -m py_compile /usr/share/mydistro/control-panel/*.py /usr/libexec/mydistro/update-worker /usr/libexec/mydistro/desktop-shortcuts
+            PYTHONPYCACHEPREFIX=/tmp python3 -m py_compile /usr/share/mydistro/control-panel/*.py /usr/libexec/mydistro/update-worker /usr/libexec/mydistro/desktop-shortcuts /usr/libexec/mydistro/restore-points
           '
 
       - name: Sign
@@ -71,7 +93,8 @@ jobs:
         run: |
           [ -n "$KEY" ] || { echo "::error::Add the APT_SIGNING_KEY secret (see updates/setup.sh)"; exit 1; }
           printf '%s\n' "$KEY" | gpg --batch --import
-          bash updates/build-repo.sh
+          cp dist/published/*.deb dist/ 2>/dev/null || true
+          bash updates/build-repo.sh "$STABLE" "$BETA"
 
       - uses: actions/upload-pages-artifact@v5
         if: steps.version.outputs.publish == 'true'

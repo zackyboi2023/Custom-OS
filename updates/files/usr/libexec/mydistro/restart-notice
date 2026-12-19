@@ -1,0 +1,9 @@
+#!/bin/sh
+# Pops up when an update needs a restart to finish (Debian marks that with
+# /run/reboot-required). Started by mydistro-restart-notice.path.
+answer="$(notify-send --app-name=Updates --icon=system-reboot --wait --expire-time=0 \
+    --action=restart="Restart now" \
+    "Restart to finish updating" "Some updates only take effect after a restart.")"
+if [ "$answer" = restart ]; then
+    exec xfce4-session-logout --reboot
+fi

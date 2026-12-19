@@ -3,3 +3,9 @@
 color-scheme='prefer-dark'
 gtk-theme='Arc-Dark'
 icon-theme='Papirus-Dark'
+
+# Updates come from Control Panel > Updates, so the app store doesn't do its own
+[org.gnome.software]
+allow-updates=false
+download-updates=false
+first-run=false

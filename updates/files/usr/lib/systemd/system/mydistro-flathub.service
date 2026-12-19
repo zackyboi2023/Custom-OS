@@ -1,0 +1,11 @@
+[Unit]
+Description=Add Flathub to the app store
+Wants=network-online.target
+After=network-online.target
+# Flatpak makes this once Flathub has been added, so after that this never runs
+ConditionPathExists=!/var/lib/flatpak/repo/flathub.trustedkeys.gpg
+ConditionPathExists=/usr/bin/flatpak
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/mydistro/flathub

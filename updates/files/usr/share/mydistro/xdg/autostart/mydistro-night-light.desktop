@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Night light
+Exec=/usr/libexec/mydistro/night-light
+NoDisplay=true
+OnlyShowIn=XFCE;

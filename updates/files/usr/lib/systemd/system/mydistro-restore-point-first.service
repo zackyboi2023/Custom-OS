@@ -1,0 +1,10 @@
+[Unit]
+Description=Make the first restore point
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/mydistro/restore-points first
+# Only uses the disk when nothing else needs it
+Nice=19
+IOSchedulingClass=idle

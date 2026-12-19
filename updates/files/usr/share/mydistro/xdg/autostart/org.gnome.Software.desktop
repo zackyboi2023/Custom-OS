@@ -1,0 +1,6 @@
+# Stops the app store running in the background all the time (it used about
+# 300 MB). It still opens normally, and updates come from the Control Panel.
+[Desktop Entry]
+Type=Application
+Name=Software
+Hidden=true

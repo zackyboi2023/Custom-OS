@@ -1,0 +1,22 @@
+#!/bin/sh
+# Warmer screen colours in the evening, when turned on in Control Panel > Devices.
+#   night-light        keeps it right, checking every few minutes (started at sign-in)
+#   night-light now    sets it once (after the switch is changed)
+# To change the hours or how warm it gets, change these. 6500 is normal, lower is warmer.
+START=20        # 8pm
+END=7           # 7am
+WARM=4000
+
+apply() {
+    hour="$(date +%-H)"
+    if [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/night-light" ] &&
+        { [ "$hour" -ge $START ] || [ "$hour" -lt $END ]; }; then
+        xsct $WARM
+    else
+        xsct 0
+    fi
+}
+
+apply
+[ "$1" = now ] && exit 0
+while sleep 300; do apply; done

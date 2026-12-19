@@ -5,6 +5,7 @@ import time
 
 from gi.repository import GLib, Gtk, Pango
 
+import restore
 import system
 from widgets import card, label, row
 
@@ -45,6 +46,8 @@ class UpdatesPage(Gtk.Box):
                                "dim-label", wrap=True), False, False, 0)
         self.automatic_card = card(row(words, self.switch))
         self.pack_start(self.automatic_card, False, False, 0)
+        for extra in restore.extra_cards():
+            self.pack_start(extra, False, False, 0)
 
         # History
         self.pack_start(label("Update history", "cp-subheading"), False, False, 0)

@@ -1,0 +1,9 @@
+[Unit]
+Description=Say that a restart is needed to finish updating
+
+[Service]
+Type=oneshot
+# Stays "active" afterwards, so it asks once per sign-in, not over and over
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+ExecStart=/usr/libexec/mydistro/restart-notice

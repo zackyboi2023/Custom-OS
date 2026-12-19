@@ -24,8 +24,6 @@ PAGES = [
          "preferences-desktop-keyboard", "xfce4-keyboard-settings", "language layout shortcuts keys"),
         ("Printers", "Add and manage printers",
          "printer", "system-config-printer", "print scanner"),
-        ("Power", "Sleep, battery and lid",
-         "preferences-system-power", "xfce4-power-manager-settings", "battery sleep suspend lid"),
         ("USB drives", "What happens when you plug something in",
          "drive-removable-media", "thunar-volman-settings", "removable media camera autoplay"),
         ("Disks", "Check and format drives",

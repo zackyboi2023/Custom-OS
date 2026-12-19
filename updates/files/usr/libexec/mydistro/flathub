@@ -1,0 +1,5 @@
+#!/bin/sh
+# Adds Flathub, where most Linux apps are published (Spotify, Discord, Steam…),
+# to the app store. Run at start-up by mydistro-flathub.service until it works.
+flatpak remotes --system --columns=name | grep -qx flathub && exit 0
+exec flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo

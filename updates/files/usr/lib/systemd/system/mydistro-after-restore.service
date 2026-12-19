@@ -1,0 +1,8 @@
+[Unit]
+Description=Finish going back to a restore point
+ConditionPathExists=/timeshift/mydistro-restored
+Before=apt-daily-upgrade.service apt-daily.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/mydistro/restore-points after-restore

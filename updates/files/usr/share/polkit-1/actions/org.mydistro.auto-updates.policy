@@ -12,4 +12,34 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/mydistro/auto-updates</annotate>
   </action>
+  <action id="org.mydistro.update-channel">
+    <description>Get updates early or normally</description>
+    <message>Your password is needed to change when you get updates</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/mydistro/update-channel</annotate>
+  </action>
+  <action id="org.mydistro.restore-points">
+    <description>Make or go back to a restore point</description>
+    <message>Your password is needed to use System Restore</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/mydistro/restore-points</annotate>
+  </action>
+  <action id="org.mydistro.firewall">
+    <description>Turn the firewall on or off</description>
+    <message>Your password is needed to change the firewall</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/mydistro/firewall</annotate>
+  </action>
 </policyconfig>

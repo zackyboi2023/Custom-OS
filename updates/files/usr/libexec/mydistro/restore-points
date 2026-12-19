@@ -1,0 +1,201 @@
+#!/usr/bin/python3
+"""System Restore: copies of the system (not anyone's files), made with Timeshift.
+
+  restore-points before-update   APT runs this before it installs anything
+  restore-points first           the first one, made in the background after installing this
+  restore-points create          from the Control Panel
+  restore-points restore NAME    puts the system back and restarts
+  restore-points after-restore   at start-up, after a restore
+
+Runs as root. The Control Panel reads the list from INDEX, so showing it needs no password.
+"""
+import fcntl
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+
+SNAPSHOTS = "/timeshift/snapshots"
+INDEX = "/var/lib/mydistro/restore-points.json"
+BUSY = "/run/mydistro-restore-point"            # exists while one is being made
+WORKER_STATUS = "/run/mydistro/status.json"     # the Updates page shows what's happening
+# Timeshift leaves /timeshift alone when restoring, so this survives it
+RESTORED = "/timeshift/mydistro-restored"
+SKIPPED = "/etc/apt/preferences.d/50-mydistro-skipped"
+KEEP = 5                    # the newest ones are kept, older ones deleted
+WEEK = 7 * 86400
+GB = 1024 ** 3
+
+
+def os_release(root=""):
+    values = {}
+    try:
+        with open(f"{root}/usr/lib/os-release") as lines:
+            for line in lines:
+                key, _, value = line.strip().partition("=")
+                values[key] = value.strip('"')
+    except OSError:
+        pass
+    return values
+
+
+def usable():
+    """Only on an installed system that has really started, not while building the OS,
+    inside Calamares, in a container or on the USB stick."""
+    if not os.path.isdir("/run/systemd/system") or os.path.isdir("/run/live/medium"):
+        return False
+    try:
+        if os.stat("/") != os.stat("/proc/1/root/."):
+            return False    # inside a chroot
+    except OSError:
+        return False
+    return os.access("/usr/bin/timeshift", os.X_OK)
+
+
+def points():
+    """Finished restore points, newest first."""
+    found = []
+    for info_path in glob.glob(f"{SNAPSHOTS}/*/info.json"):
+        name = os.path.basename(os.path.dirname(info_path))
+        try:
+            with open(info_path) as file:
+                info = json.load(file)
+            created = int(info.get("created", 0))
+        except (OSError, ValueError):
+            continue
+        found.append({"name": name, "created": created, "comment": info.get("comments", ""),
+                      "version": os_release(f"{SNAPSHOTS}/{name}/localhost").get("VERSION_ID", "")})
+    return sorted(found, key=lambda point: point["created"], reverse=True)
+
+
+def write_index():
+    data = {"points": points(), "skipped": ""}
+    try:
+        with open(SKIPPED) as file:
+            data["skipped"] = next((line.split()[-1] for line in file if line.startswith("Pin: version")), "")
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(INDEX), exist_ok=True)
+    with open(f"{INDEX}.new", "w") as file:
+        json.dump(data, file)
+    os.chmod(f"{INDEX}.new", 0o644)
+    os.replace(f"{INDEX}.new", INDEX)
+
+
+def device():
+    source = subprocess.run(["findmnt", "-no", "SOURCE", "/"], capture_output=True, text=True).stdout
+    return source.strip().split("[")[0]     # btrfs adds [/@]
+
+
+def make(comment):
+    if not usable():
+        return False
+    lock = open("/run/mydistro-restore-points.lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    disk = os.statvfs("/")
+    free = disk.f_bavail * disk.f_frsize
+    # The first one is a full copy of the system; the rest only store what changed
+    need = 5 * GB + (0 if points() else (disk.f_blocks - disk.f_bfree) * disk.f_frsize)
+    if free < need:
+        print(f"Not making a restore point: {free // GB} GB free, {need // GB} GB needed")
+        return False
+    if os.path.exists(os.path.dirname(WORKER_STATUS)):
+        try:
+            with open(WORKER_STATUS) as file:
+                state = json.load(file)
+            if state.get("state") == "installing":
+                state.update(message="Making a restore point…", percent=None, time=time.time())
+                with open(f"{WORKER_STATUS}.new", "w") as file:
+                    json.dump(state, file)
+                os.chmod(f"{WORKER_STATUS}.new", 0o644)
+                os.replace(f"{WORKER_STATUS}.new", WORKER_STATUS)
+        except (OSError, ValueError):
+            pass
+    open(BUSY, "w").close()
+    try:
+        run = subprocess.run(["timeshift", "--create", "--rsync", "--snapshot-device", device(),
+                              "--comments", comment, "--scripted"],
+                             stdin=subprocess.DEVNULL)
+        for old in points()[KEEP:]:
+            subprocess.run(["timeshift", "--delete", "--snapshot", old["name"], "--scripted"],
+                           stdin=subprocess.DEVNULL)
+        write_index()
+    finally:
+        os.remove(BUSY)
+    return run.returncode == 0
+
+
+def before_update():
+    """APT lists the packages it is about to install on stdin."""
+    files = sys.stdin.read().split()
+    ours = [os.path.basename(f) for f in files if os.path.basename(f).startswith("mydistro-desktop_")]
+    if ours:
+        version = ours[0].split("_")[1]
+        make(f"Before {os_release().get('NAME', 'the')} {version}")
+    elif files:
+        newest = points()
+        if not newest or time.time() - newest[0]["created"] > WEEK:
+            make("Before updates")
+
+
+def first():
+    if not points():
+        make("After installing")
+    write_index()
+
+
+def restore(name):
+    chosen = next((point for point in points() if point["name"] == name), None)
+    if not chosen:
+        sys.exit(f"There's no restore point called {name}")
+    # Going back from version X: don't let automatic updates put X straight back
+    now = os_release().get("VERSION_ID", "")
+    if now and chosen["version"] and now != chosen["version"]:
+        newer = subprocess.run(["dpkg", "--compare-versions", now, "gt", chosen["version"]]).returncode == 0
+        if newer:
+            with open(RESTORED, "w") as file:
+                file.write(now)
+    run = subprocess.run(["timeshift", "--restore", "--snapshot", name, "--skip-grub",
+                          "--yes", "--scripted"], stdin=subprocess.DEVNULL)
+    if run.returncode:
+        if os.path.exists(RESTORED):
+            os.remove(RESTORED)
+        sys.exit("The restore didn't work, so nothing was changed.")
+    subprocess.run(["systemctl", "reboot"])
+
+
+def after_restore():
+    try:
+        with open(RESTORED) as file:
+            version = file.read().strip()
+    except OSError:
+        return
+    os.makedirs(os.path.dirname(SKIPPED), exist_ok=True)
+    with open(SKIPPED, "w") as file:
+        file.write(f"# You went back from this version with System Restore, so it won't be\n"
+                   f"# installed again. A newer version installs as normal.\n"
+                   f"Package: mydistro-desktop\nPin: version {version}\nPin-Priority: -1\n")
+    os.remove(RESTORED)
+    write_index()
+
+
+if __name__ == "__main__":
+    command = sys.argv[1:2]
+    try:
+        if command == ["before-update"]:
+            before_update()
+        elif command == ["first"]:
+            first()
+        elif command == ["create"]:
+            sys.exit(0 if make("Made by you") else 1)
+        elif command == ["restore"] and len(sys.argv) == 3:
+            restore(sys.argv[2])
+        elif command == ["after-restore"]:
+            after_restore()
+        else:
+            sys.exit(__doc__)
+    except Exception as problem:     # never let this stop an update
+        print(f"restore-points: {problem}")
+        sys.exit(0 if command == ["before-update"] else 1)

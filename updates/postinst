@@ -26,10 +26,36 @@ if [ "$now" != "$(cat /var/lib/mydistro/boot-screen 2>/dev/null)" ]; then
     if [ -e /boot/grub/grub.cfg ]; then update-grub; fi
     mkdir -p /var/lib/mydistro
     echo "$now" > /var/lib/mydistro/boot-screen
+    # The new boot screen shows from the next start; say so on the desktop
+    if [ -n "$2" ] && [ -d /run/systemd/system ]; then
+        touch /run/reboot-required
+        echo mydistro-desktop >> /run/reboot-required.pkgs
+    fi
 fi
+
+# Firewall on the first time this version is installed. After that it's the
+# user's choice (Control Panel > Security).
+if [ ! -e /var/lib/mydistro/firewall-default ] && [ -f /etc/ufw/ufw.conf ]; then
+    sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf
+    if [ -d /run/systemd/system ]; then
+        ufw --force enable >/dev/null 2>&1 || true
+    fi
+    mkdir -p /var/lib/mydistro
+    touch /var/lib/mydistro/firewall-default
+fi
+
+# Timeshift does the work behind System Restore in the Control Panel, so hide
+# its own, more complicated app from the menu.
+dpkg-divert --package mydistro-desktop --rename --quiet \
+    --divert /usr/share/mydistro/timeshift-gtk.desktop.hidden \
+    --add /usr/share/applications/timeshift-gtk.desktop
 
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
+    # The first restore point, in the background (a full copy takes a few minutes)
+    systemctl --no-block start mydistro-restore-point-first.service || true
+    # Adds Flathub to the app store once there's internet
+    systemctl --no-block start mydistro-flathub.service || true
 fi
 
 # For a one-off change, copy this block and use the version you are releasing:

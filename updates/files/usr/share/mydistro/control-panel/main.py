@@ -11,6 +11,9 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from accounts import AccountsPage  # noqa: E402
 from clock import ClockPage  # noqa: E402
+from nightlight import night_light_card  # noqa: E402
+from power import PowerPage, is_laptop, title as power_title  # noqa: E402
+from security import SecurityPage  # noqa: E402
 from shortcuts import shortcuts_card  # noqa: E402
 import system  # noqa: E402
 from tiles import ADVANCED, PAGES  # noqa: E402
@@ -44,7 +47,9 @@ def installed(entries):
 # Pages with their own file: (key, title, icon, words that find them in a search)
 OWN_PAGES = [
     ("updates", "Updates", "system-software-update", "updates upgrade patch version security install"),
+    ("security", "Security", "security-high", "security firewall protect virus backup backups restore safe"),
     ("wifi", "Wi-Fi", "network-wireless", "wifi wi-fi wireless internet network connect password online dns google cloudflare"),
+    ("power", power_title(), "battery" if is_laptop() else "preferences-system-power", "battery power charge charging lid sleep saver performance mode low"),
     ("accounts", "Accounts", "system-users", "accounts users people family password add remove administrator"),
     ("time", "Date and time", "preferences-system-time", "date time clock timezone"),
     ("about", "About", "computer", "about version memory storage processor name computer specs"),
@@ -70,16 +75,19 @@ class Window(Gtk.ApplicationWindow):
         updates = UpdatesPage(self.update_summary)
 
         self.add_page("home", "Home", "go-home", self.home())
-        own = {"updates": updates, "wifi": WifiPage(), "accounts": AccountsPage(self), "time": ClockPage(), "about": self.about()}
-        for key, title, icon, _words in OWN_PAGES[:2]:
+        own = {"updates": updates, "security": SecurityPage(self.open), "wifi": WifiPage(),
+               "power": PowerPage(), "accounts": AccountsPage(self), "time": ClockPage(), "about": self.about()}
+        for key, title, icon, _words in OWN_PAGES[:3]:
             self.add_page(key, title, icon, own[key])
         for key, title, icon, entries in self.pages:
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+            if key == "devices":
+                box.pack_start(night_light_card(), False, False, 0)
             if key == "apps":
                 box.pack_start(shortcuts_card(), False, False, 0)
             box.pack_start(tiles(self.entry_tile(entry) for entry in entries), False, False, 0)
             self.add_page(key, title, icon, box)
-        for key, title, icon, _words in OWN_PAGES[2:]:
+        for key, title, icon, _words in OWN_PAGES[3:]:
             self.add_page(key, title, icon, own[key])
 
         self.results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -141,7 +149,10 @@ class Window(Gtk.ApplicationWindow):
         box.pack_start(tiles(
             tile(title, ", ".join(entry[0] for entry in entries[:3]), icon, lambda key=key: self.open(key))
             for key, title, icon, entries in [
+                ("security", "Security", "security-high", [("Firewall, backups and restore points",)]),
                 ("wifi", "Wi-Fi", "network-wireless", [("Connect to the internet",)]), *self.pages,
+                ("power", power_title(), "battery" if is_laptop() else "preferences-system-power",
+                 [("Battery, power mode and lid",) if is_laptop() else ("Power saver and performance",)]),
                 ("accounts", "Accounts", "system-users", [("Add people and change passwords",)]),
                 ("time", "Date and time", "preferences-system-time", [("Clock and timezone",)])]), False, False, 0)
         return box
