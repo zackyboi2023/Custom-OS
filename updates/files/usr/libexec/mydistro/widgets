@@ -3,10 +3,11 @@
 
   Weather   place, temperature and the next few hours (from wttr.in)
   Clock     big time inside a ring of ticks that fills up each minute
-  Timer     scroll or click the numbers to set it, then press play
-  Calendar  the next bank holidays and this month
   Music     what's playing, with back / play / next (any app that shows in
             the sound menu: Spotify, Firefox, Rhythmbox, ...)
+  Calendar  the next bank holidays and this month
+  Welcome   "Welcome, <your name>" and "Have a good day!" in a different
+            language each time you sign in (the list is GREETINGS below)
 
 Started at sign-in by /usr/libexec/mydistro/appearance, which also restarts it
 when you switch between light and dark. Control Panel > Personalisation turns
@@ -21,6 +22,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import signal
 import subprocess
 import threading
@@ -412,93 +414,6 @@ class Clock(Card):
         text(cr, cx, cy + 18, now.strftime("%a %-d %b"), 11, "dim", align="centre", weight=Pango.Weight.MEDIUM)
 
 
-class Timer(Card):
-    def __init__(self):
-        super().__init__((WIDTH - 16) // 2, 150)
-        self.minutes, self.seconds = 5, 0
-        self.ends = None          # when running: the time it finishes
-        self.left = None          # when paused: seconds still to go
-
-    def remaining(self):
-        if self.ends:
-            return max(0, math.ceil(self.ends - time.time()))
-        return self.left
-
-    def tick(self):
-        if not self.ends:
-            return False
-        if self.remaining() <= 0:
-            self.ends = None
-            self.left = None
-            subprocess.Popen(["notify-send", "--app-name=Timer", "--icon=alarm-symbolic", "--urgency=critical",
-                              "Time's up", f"Your {self.minutes} min {self.seconds:02d} sec timer has finished."])
-            for sound in ("/usr/share/sounds/freedesktop/stereo/complete.oga",
-                          "/usr/share/sounds/freedesktop/stereo/bell.oga"):
-                if os.path.exists(sound):
-                    subprocess.Popen(["paplay", sound], stderr=subprocess.DEVNULL)
-                    break
-        self.queue_draw()
-        return self.ends is not None
-
-    def play(self):
-        if self.ends:                                   # pause
-            self.left = self.remaining()
-            self.ends = None
-            return
-        total = self.left if self.left else self.minutes * 60 + self.seconds
-        if total > 0:
-            self.ends = time.time() + total
-            self.left = None
-            GLib.timeout_add(250, self.tick)
-
-    def change(self, part, step):
-        if self.ends:
-            return
-        self.left = None
-        if part == "min":
-            self.minutes = (self.minutes + step) % 100
-        else:
-            self.seconds = (self.seconds + step * 5) % 60
-
-    def paint(self, cr):
-        cx = self.width / 2
-        left = self.remaining()
-        if left is not None:
-            mins, secs = divmod(left, 60)
-        else:
-            mins, secs = self.minutes, self.seconds
-        # number, then its unit beside it: "05 min  00 sec", centred in the card
-        columns = ((cx - 44, mins, "min", 100, 1), (cx + 24, secs, "sec", 60, 5))
-        for x, value, part, wrap, unit in columns:
-            busy = left is not None
-            if not busy:
-                text(cr, x, 10, f"{(value - unit) % wrap:02d}", 13, "faint", align="centre")
-                text(cr, x, 84, f"{(value + unit) % wrap:02d}", 13, "faint", align="centre")
-            text(cr, x, 32, f"{value:02d}", 32, weight=Pango.Weight.SEMIBOLD, align="centre")
-            text(cr, x + 22, 50, part, 10, "faint")
-            if not busy:
-                self.clickable(x - 24, 4, 48, 24, lambda p=part: self.change(p, -1))
-                self.clickable(x - 24, 80, 48, 24, lambda p=part: self.change(p, 1))
-                self.scrollable(x - 30, 0, 60, 110, lambda d, p=part: self.change(p, -d))
-        # Play / pause
-        y, r = 124, 15
-        cr.arc(cx, y, r, 0, 2 * math.pi)
-        cr.set_source_rgba(*(THEME["stop"] if self.ends else THEME["go"]))
-        cr.fill()
-        cr.set_source_rgba(1, 1, 1, 1)
-        if self.ends:
-            for dx in (-4.5, 2):
-                rounded(cr, cx + dx, y - 6, 2.5, 12, 1.2)
-                cr.fill()
-        else:
-            cr.move_to(cx - 4, y - 7)
-            cr.line_to(cx + 7, y)
-            cr.line_to(cx - 4, y + 7)
-            cr.close_path()
-            cr.fill()
-        self.clickable(cx - r - 4, y - r - 4, 2 * r + 8, 2 * r + 8, self.play)
-
-
 def bank_holidays(year):
     """England and Wales bank holidays, worked out so they need no internet."""
     def easter(y):          # the usual (Meeus/Jones/Butcher) way of finding Easter Sunday
@@ -593,8 +508,11 @@ class Calendar(Card):
 
 
 class Music(Card):
+    """A small square card: cover, how far through, the song, and back / play / next."""
+    ART = 56
+
     def __init__(self):
-        super().__init__(WIDTH, 130)
+        super().__init__((WIDTH - 16) // 2, 150)
         self.now = {}
         self.art_url, self.art = None, None
         threading.Thread(target=self.watch, daemon=True).start()
@@ -618,8 +536,7 @@ class Music(Card):
                 GLib.idle_add(self.queue_draw)
             time.sleep(1)
 
-    @staticmethod
-    def load_art(url):
+    def load_art(self, url):
         if not url:
             return None
         try:
@@ -633,7 +550,7 @@ class Music(Card):
                         file.write(answer.read(5_000_000))
             else:
                 return None
-            return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 98, 98, False)
+            return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, self.ART, self.ART, False)
         except Exception:
             return None
 
@@ -645,75 +562,160 @@ class Music(Card):
         now = self.now
         playing = now.get("status") == "Playing"
         # Cover art, or a soft gradient with a note on it
-        rounded(cr, 16, 16, 98, 98, 14)
+        art = self.ART
+        rounded(cr, 14, 14, art, art, 12)
         if self.art:
             cr.save()
             cr.clip()
-            Gdk.cairo_set_source_pixbuf(cr, self.art, 16, 16)
+            Gdk.cairo_set_source_pixbuf(cr, self.art, 14, 14)
             cr.paint()
             cr.restore()
         else:
-            glow = cairo.LinearGradient(16, 16, 114, 114)
+            glow = cairo.LinearGradient(14, 14, 14 + art, 14 + art)
             glow.add_color_stop_rgba(0, 0.78, 0.72, 1.0, 0.85)
             glow.add_color_stop_rgba(1, 0.45, 0.62, 1.0, 0.85)
             cr.set_source(glow)
             cr.fill()
-            text(cr, 65, 38, "♪", 40, (1, 1, 1, 0.9), align="centre", shadow=False)
-        middle = (130 + self.width - 16) / 2
-        width = self.width - 16 - 130
-        if now.get("title"):
-            text(cr, middle, 16, now["title"], 14, weight=Pango.Weight.SEMIBOLD, align="centre", width=width)
-            text(cr, middle, 36, now.get("artist") or "", 11, "dim", align="centre", width=width)
-        else:
-            text(cr, middle, 16, "Nothing playing", 14, weight=Pango.Weight.SEMIBOLD, align="centre")
-            text(cr, middle, 36, "Play some music to see it here", 11, "dim", align="centre")
-        colour = THEME["text"] if now else THEME["faint"]
-        y = 74
-        cr.set_source_rgba(*colour)
-        for direction, x in ((-1, middle - 46), (1, middle + 46)):     # back and next
-            for shift in (0, 9):
-                tip = x + direction * (shift + 4)
-                cr.move_to(tip, y)
-                cr.line_to(tip - direction * 10, y - 7)
-                cr.line_to(tip - direction * 10, y + 7)
-                cr.close_path()
-            cr.fill()
-        if playing:
-            for dx in (-7, 2):
-                rounded(cr, middle + dx, y - 10, 5, 20, 2)
-                cr.fill()
-        else:
-            cr.move_to(middle - 7, y - 11)
-            cr.line_to(middle + 10, y)
-            cr.line_to(middle - 7, y + 11)
-            cr.close_path()
-            cr.fill()
-        if now:
-            self.clickable(middle - 66, y - 16, 40, 32, lambda: self.player("previous"))
-            self.clickable(middle - 20, y - 16, 40, 32, lambda: self.player("play-pause"))
-            self.clickable(middle + 26, y - 16, 40, 32, lambda: self.player("next"))
-        # How far through the song
+            text(cr, 14 + art / 2, 22, "\u266a", 28, (1, 1, 1, 0.9), align="centre", shadow=False)
+        # Beside the cover: how far through
         try:
             length = int(now.get("length") or 0) / 1e6
             position = int(now.get("position") or 0) / 1e6
         except ValueError:
             length = position = 0
-        bar_left, bar_y = 130, 104
-        rounded(cr, bar_left, bar_y, width, 4, 2)
+        side = 14 + art + 10
+        if length > 0:
+            text(cr, side, 18, "%d:%02d" % divmod(int(position), 60), 17, weight=Pango.Weight.SEMIBOLD)
+            text(cr, side, 42, "of %d:%02d" % divmod(int(length), 60), 10, "dim")
+        else:
+            text(cr, side, 22, "Music", 14, weight=Pango.Weight.SEMIBOLD)
+        width = self.width - 28
+        rounded(cr, 14, 80, width, 3, 1.5)
         cr.set_source_rgba(*THEME["track"])
         cr.fill()
         if length > 0:
-            rounded(cr, bar_left, bar_y, max(4, width * min(1, position / length)), 4, 2)
+            rounded(cr, 14, 80, max(3, width * min(1, position / length)), 3, 1.5)
             cr.set_source_rgba(*THEME["text"])
             cr.fill()
-            text(cr, bar_left, bar_y + 8, "%d:%02d" % divmod(int(position), 60), 9.5, "dim")
-            text(cr, bar_left + width, bar_y + 8, "%d:%02d" % divmod(int(length), 60), 9.5, "dim", align="right")
+        # The song
+        if now.get("title"):
+            text(cr, 14, 88, now["title"], 13, weight=Pango.Weight.SEMIBOLD, width=width)
+            text(cr, 14, 105, now.get("artist") or "", 10.5, "dim", width=width)
+        else:
+            text(cr, 14, 88, "Nothing playing", 13, weight=Pango.Weight.SEMIBOLD, width=width)
+            text(cr, 14, 105, "Play a song to see it here", 10.5, "dim", width=width)
+        # Back, play or pause, next
+        middle, y = self.width / 2, 133
+        cr.set_source_rgba(*(THEME["text"] if now else THEME["faint"]))
+        for direction, x in ((-1, middle - 38), (1, middle + 38)):
+            for shift in (0, 7):
+                tip = x + direction * (shift + 3)
+                cr.move_to(tip, y)
+                cr.line_to(tip - direction * 8, y - 5.5)
+                cr.line_to(tip - direction * 8, y + 5.5)
+                cr.close_path()
+            cr.fill()
+        if playing:
+            for dx in (-5.5, 1.5):
+                rounded(cr, middle + dx, y - 8, 4, 16, 1.5)
+                cr.fill()
+        else:
+            cr.move_to(middle - 5, y - 9)
+            cr.line_to(middle + 9, y)
+            cr.line_to(middle - 5, y + 9)
+            cr.close_path()
+            cr.fill()
+        if now:
+            self.clickable(middle - 56, y - 14, 34, 28, lambda: self.player("previous"))
+            self.clickable(middle - 17, y - 14, 34, 28, lambda: self.player("play-pause"))
+            self.clickable(middle + 22, y - 14, 34, 28, lambda: self.player("next"))
+
+
+# "Have a good day!" in other languages: (language, words). The greeting card shows a
+# different one each time you sign in. Add more lines to add more languages.
+GREETINGS = [
+    ("Spanish", "¡Que tengas un buen día!"),
+    ("French", "Passe une bonne journée\u00a0!"),
+    ("German", "Hab einen schönen Tag!"),
+    ("Italian", "Buona giornata!"),
+    ("Portuguese", "Tenha um bom dia!"),
+    ("Dutch", "Fijne dag!"),
+    ("Swedish", "Ha en bra dag!"),
+    ("Norwegian", "Ha en fin dag!"),
+    ("Danish", "Hav en god dag!"),
+    ("Finnish", "Hyvää päivänjatkoa!"),
+    ("Icelandic", "Eigðu góðan dag!"),
+    ("Polish", "Miłego dnia!"),
+    ("Czech", "Hezký den!"),
+    ("Hungarian", "Szép napot!"),
+    ("Romanian", "O zi bună!"),
+    ("Turkish", "İyi günler!"),
+    ("Greek", "Καλή σου μέρα!"),
+    ("Russian", "Хорошего дня!"),
+    ("Ukrainian", "Гарного дня!"),
+    ("Welsh", "Mwynha dy ddiwrnod!"),
+    ("Irish", "Bíodh lá maith agat!"),
+    ("Swahili", "Uwe na siku njema!"),
+    ("Indonesian", "Semoga harimu menyenangkan!"),
+    ("Vietnamese", "Chúc bạn một ngày tốt lành!"),
+    ("Japanese", "良い一日を！"),
+    ("Korean", "좋은 하루 보내세요!"),
+    ("Chinese", "祝你有美好的一天！"),
+    ("Hindi", "आपका दिन शुभ हो!"),
+    ("Arabic", "أتمنى لك يوماً سعيداً!"),
+    ("Hebrew", "שיהיה לך יום טוב!"),
+]
+
+
+def todays_greeting():
+    """The same language for the whole sign-in (even when the widgets restart for light
+    or dark), and a new one, never the last one again, at the next sign-in."""
+    session = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "zackos-greeting")
+    try:
+        number = int(read(session, "-1"))
+        if 0 <= number < len(GREETINGS):
+            return GREETINGS[number]
+    except ValueError:
+        pass
+    try:
+        last = int(read(f"{CONF}/greeting-last", "-1"))
+    except ValueError:
+        last = -1
+    number = random.choice([n for n in range(len(GREETINGS)) if n != last])
+    for path in (session, f"{CONF}/greeting-last"):
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as file:
+                file.write(f"{number}\n")
+        except OSError:
+            pass
+    return GREETINGS[number]
+
+
+def first_name():
+    import pwd
+    account = pwd.getpwuid(os.getuid())
+    full = account.pw_gecos.split(",")[0].strip()
+    return full.split()[0] if full else account.pw_name.capitalize()
+
+
+class Greeting(Card):
+    def __init__(self):
+        super().__init__(WIDTH, 130)
+        self.name = first_name()
+        self.language, self.words = todays_greeting()
+
+    def paint(self, cr):
+        text(cr, 22, 20, f"Welcome, {self.name}", 24, weight=Pango.Weight.SEMIBOLD, width=self.width - 44)
+        text(cr, 22, 56, self.words, 18, weight=Pango.Weight.NORMAL, width=self.width - 44)
+        text(cr, 22, 95, f"{self.language} for \u201cHave a good day!\u201d", 10.5, "dim",
+             width=self.width - 44)
 
 
 class Widgets:
     def __init__(self):
         # Top to bottom; a row is cards side by side
-        self.rows = [[Weather()], [Clock(), Timer()], [Calendar()], [Music()]]
+        self.rows = [[Weather()], [Clock(), Music()], [Calendar()], [Greeting()]]
         screen = Gdk.Screen.get_default()
         screen.connect("monitors-changed", lambda *_: self.place())
         screen.connect("size-changed", lambda *_: self.place())
