@@ -1,0 +1,11 @@
+# New installs: the installer sets the stock login screen after the Zack OS package
+# has installed, so check once on the first start, before the login screen opens.
+[Unit]
+Description=Use the Zack OS login screen
+ConditionPathExists=!/var/lib/mydistro/login-screen-default
+Before=lightdm.service display-manager.service
+
+[Service]
+Type=oneshot
+# Exits 1 when nothing needed changing, which is fine
+ExecStart=-/usr/libexec/mydistro/login-screen-default

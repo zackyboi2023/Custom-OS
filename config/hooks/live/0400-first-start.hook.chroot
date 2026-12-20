@@ -1,0 +1,6 @@
+#!/bin/sh
+# The installer copies this image and then sets the stock login screen. Forget
+# that the Zack OS login screen was already set up here, so the installed system
+# sets it up again on its first start (mydistro-login-screen.service).
+set -e
+rm -f /var/lib/mydistro/login-screen-default

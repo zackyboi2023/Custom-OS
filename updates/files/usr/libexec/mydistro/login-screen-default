@@ -1,0 +1,23 @@
+#!/bin/sh
+# Lets the Zack OS login screen show. The installer (Calamares) writes the stock
+# login screen into /etc/lightdm/lightdm.conf, which LightDM reads last, so it beats
+# ours (/usr/share/lightdm/lightdm.conf.d/60-mydistro-greeter.conf). Only the stock
+# ones are set aside, so a login screen picked on purpose stays, and it's done once
+# (the marker file). Control Panel > Personalisation can still switch to the classic
+# one, which uses its own file.
+# Run by the package when it installs, and by mydistro-login-screen.service before
+# the login screen on a new install's first start.
+# Exits 0 if it changed something.
+conf=/etc/lightdm/lightdm.conf
+mark=/var/lib/mydistro/login-screen-default
+stock='(lightdm-gtk-greeter|lightdm-greeter|example-gtk-gnome)'
+changed=1
+if [ ! -e "$mark" ] && [ -f "$conf" ]; then
+    if grep -qE "^[[:space:]]*greeter-session[[:space:]]*=[[:space:]]*$stock[[:space:]]*$" "$conf"; then
+        sed -i -E "s/^([[:space:]]*greeter-session[[:space:]]*=[[:space:]]*$stock[[:space:]]*)$/# \1   # set aside by Zack OS for its own login screen/" "$conf"
+        changed=0
+    fi
+fi
+mkdir -p "${mark%/*}"
+touch "$mark"
+exit $changed
