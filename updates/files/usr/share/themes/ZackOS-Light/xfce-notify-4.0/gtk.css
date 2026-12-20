@@ -1,12 +1,13 @@
-/* Zack OS notifications (light): glass cards in the top right, like a Mac.
+/* Zack OS notifications (light): frosted glass cards in the top right, like a Mac.
    Switched with Light and Dark by /usr/libexec/mydistro/appearance. */
 #XfceNotifyWindow {
-    background-color: rgba(250, 251, 255, 0.90);
-    border: 1px solid rgba(20, 40, 80, 0.10);
+    background-color: rgba(255, 255, 255, 0.52);   /* see-through: picom blurs what's behind */
+    border: 1px solid rgba(255, 255, 255, 0.70);
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.55);
     border-radius: 16px;
     padding: 12px 14px;
 }
-#XfceNotifyWindow:hover { background-color: rgba(255, 255, 255, 0.96); }
+#XfceNotifyWindow:hover { background-color: rgba(255, 255, 255, 0.66); }
 #XfceNotifyWindow label, #XfceNotifyWindow image { color: #14203a; text-shadow: none; }
 #XfceNotifyWindow label#summary { font-weight: 600; font-size: 13.5px; }
 /* Every card the same width (GTK ignores a minimum width on the card itself) */

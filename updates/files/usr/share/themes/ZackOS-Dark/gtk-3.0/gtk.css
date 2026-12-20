@@ -25,9 +25,9 @@ menu menuitem:disabled, menu menuitem:disabled label { color: rgba(230, 234, 255
 menu menuitem accelerator { color: rgba(230, 234, 255, 0.55); }
 menu separator, .menu separator, .csd menu separator, .csd .menu separator { background-color: rgba(255, 255, 255, 0.10); margin: 5px 12px; min-height: 1px; }
 
-/* Hover labels (tooltips): small and rounded */
+/* Hover labels (tooltips): small, rounded frosted glass (picom blurs behind them) */
 tooltip, tooltip.background, .csd tooltip, .csd tooltip.background {
-    background-color: rgba(30, 34, 70, 0.97); border: 1px solid rgba(255, 255, 255, 0.14);
+    background-color: rgba(18, 22, 50, 0.55); border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 8px; box-shadow: none; text-shadow: none;
 }
 tooltip label, tooltip * { color: #F2F4FF; text-shadow: none; }
