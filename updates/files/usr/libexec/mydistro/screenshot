@@ -1,0 +1,20 @@
+#!/bin/sh
+# Mac-style screenshots, saved straight to Pictures with a click and a notification.
+#   screenshot full    everything on screen   (Shift+Super+3)
+#   screenshot area    drag a box; Esc stops  (Shift+Super+4)
+folder="$(xdg-user-dir PICTURES 2>/dev/null)"
+[ -d "$folder" ] || folder="$HOME"
+file="$folder/Screenshot $(date '+%Y-%m-%d at %H.%M.%S').png"
+case "$1" in
+    area) scrot --select --freeze --line style=solid,width=2,color="#2f6fe4" "$file" 2>/dev/null || exit 0 ;;
+    *)    scrot "$file" 2>/dev/null || exit 1 ;;
+esac
+[ -f "$file" ] || exit 0
+for sound in /usr/share/sounds/freedesktop/stereo/screen-capture.oga \
+             /usr/share/sounds/freedesktop/stereo/camera-shutter.oga; do
+    if [ -f "$sound" ]; then
+        (paplay "$sound" || pw-play "$sound") >/dev/null 2>&1 &
+        break
+    fi
+done
+notify-send --app-name=Screenshot --icon="$file" "Screenshot saved" "${file##*/} is in Pictures"

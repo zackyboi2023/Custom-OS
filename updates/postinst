@@ -50,6 +50,11 @@ dpkg-divert --package mydistro-desktop --rename --quiet \
     --divert /usr/share/mydistro/timeshift-gtk.desktop.hidden \
     --add /usr/share/applications/timeshift-gtk.desktop
 
+# Settings defaults kept in dconf (like the dock's) only apply once compiled
+if command -v dconf >/dev/null; then
+    dconf update || true
+fi
+
 # The installer writes a fixed login screen into /etc/lightdm/lightdm.conf, and
 # LightDM reads that file last, so it would always beat the Zack OS login screen.
 # Done once: only the stock login screens are set aside, so one picked on purpose

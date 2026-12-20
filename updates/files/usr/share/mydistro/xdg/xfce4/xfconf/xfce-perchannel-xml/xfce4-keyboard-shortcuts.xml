@@ -35,6 +35,16 @@
       <property name="&lt;Super&gt;t" type="string" value="exo-open --launch TerminalEmulator"/>
       <property name="&lt;Super&gt;i" type="string" value="mydistro-control-panel"/>
       <property name="&lt;Shift&gt;&lt;Super&gt;s" type="string" value="xfce4-screenshooter -r"/>
+      <!-- Mac-style: Super+Space opens Spotlight, Shift+Super+3 / 4 save a screenshot of
+           everything / a box you drag to Pictures, Super+comma opens Control Panel -->
+      <property name="&lt;Super&gt;space" type="string" value="/usr/libexec/mydistro/spotlight-toggle"/>
+      <!-- With Shift held, the 3 and 4 keys count as # and $ (and 3 as £ on UK keyboards) -->
+      <property name="&lt;Shift&gt;&lt;Super&gt;numbersign" type="string" value="/usr/libexec/mydistro/screenshot full"/>
+      <property name="&lt;Shift&gt;&lt;Super&gt;sterling" type="string" value="/usr/libexec/mydistro/screenshot full"/>
+      <property name="&lt;Shift&gt;&lt;Super&gt;dollar" type="string" value="/usr/libexec/mydistro/screenshot area"/>
+      <property name="&lt;Super&gt;comma" type="string" value="mydistro-control-panel"/>
+      <!-- Super+Q closes the app's window, like quitting on a Mac (Alt+F4 still works) -->
+      <property name="&lt;Super&gt;q" type="string" value="wmctrl -c :ACTIVE:"/>
       <property name="override" type="bool" value="true"/>
     </property>
   </property>

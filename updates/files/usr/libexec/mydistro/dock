@@ -1,0 +1,11 @@
+#!/bin/sh
+# The dock (Plank). If it crashes it comes straight back; quitting it on purpose
+# (from its menu) stops it. Five crashes in quick succession and it stays off.
+crashes=0
+while :; do
+    started=$(date +%s)
+    plank && exit 0
+    if [ $(( $(date +%s) - started )) -lt 30 ]; then crashes=$((crashes + 1)); else crashes=0; fi
+    [ "$crashes" -ge 5 ] && exit 1
+    sleep 2
+done

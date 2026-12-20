@@ -1,0 +1,34 @@
+# Zack OS dock (light). Colours are red;;green;;blue;;opacity (0-255).
+# Switched between light and dark by /usr/libexec/mydistro/appearance.
+[PlankTheme]
+TopRoundness=18
+BottomRoundness=18
+LineWidth=1
+OuterStrokeColor=20;;40;;80;;45
+FillStartColor=255;;255;;255;;165
+FillEndColor=235;;242;;255;;140
+InnerStrokeColor=255;;255;;255;;200
+
+[PlankDockTheme]
+HorizPadding=2
+TopPadding=2
+BottomPadding=2.5
+ItemPadding=2.5
+IndicatorSize=4
+IconShadowSize=1.2
+UrgentBounceHeight=1.6667
+LaunchBounceHeight=0.625
+FadeOpacity=1
+ClickTime=300
+UrgentBounceTime=600
+LaunchBounceTime=600
+ActiveTime=300
+SlideTime=300
+FadeTime=250
+HideTime=150
+GlowSize=30
+GlowTime=10000
+GlowPulseTime=2000
+UrgentHueShift=150
+ItemMoveTime=450
+CascadeHide=true

@@ -1,0 +1,5 @@
+Command=/usr/libexec/mydistro/topbar-app
+UseLabel=0
+Text=
+UpdatePeriod=1000
+Font=Noto Sans Bold 10

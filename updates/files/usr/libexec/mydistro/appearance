@@ -19,17 +19,17 @@ import time
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "mydistro")
 # Raise this (and the number in /etc/X11/Xsession.d/62mydistro-look) to move
 # every account's taskbar aside once more, for a new default layout
-LOOK_VERSION = 4
+LOOK_VERSION = 5
 RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "zackos-widgets")   # old conky cards
 
 MODES = {
     "light": dict(gtk="Arc", icons="Papirus", scheme="default",
                   wallpaper="/usr/share/backgrounds/mydistro/zackos-light.jpg",
-                  bar=(1, 1, 1, 0.45), dock=(1, 1, 1, 0.45),
+                  bar=(1, 1, 1, 0.45), dock="ZackOS-Light",
                   bar_text="#0F1F3D", bar_hover="rgba(15, 31, 61, 0.10)"),
     "dark": dict(gtk="Arc-Dark", icons="Papirus-Dark", scheme="prefer-dark",
                  wallpaper="/usr/share/backgrounds/mydistro/zackos-dark.jpg",
-                 bar=(0.04, 0.05, 0.14, 0.62), dock=(0.06, 0.08, 0.2, 0.6),
+                 bar=(0.04, 0.05, 0.14, 0.62), dock="ZackOS-Dark",
                  bar_text="#F4F7FF", bar_hover="rgba(255, 255, 255, 0.12)"),
 }
 
@@ -120,7 +120,10 @@ def apply(mode, restart=True):
     for prop in listed.split():
         if prop.endswith("/last-image"):
             xfconf("xfce4-desktop", prop, "string", look["wallpaper"])
-    for panel, colour in (("panel-1", look["bar"]), ("panel-2", look["dock"])):
+    # The dock (Plank) changes theme straight away
+    subprocess.run(["gsettings", "set", "net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/",
+                    "theme", look["dock"]], capture_output=True)
+    for panel, colour in (("panel-1", look["bar"]),):
         xfconf("xfce4-panel", f"/panels/{panel}/background-style", "uint", 1)
         xfconf("xfce4-panel", f"/panels/{panel}/background-rgba", "double", *colour)
     write("appearance", mode)

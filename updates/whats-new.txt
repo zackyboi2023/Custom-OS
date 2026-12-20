@@ -1,1 +1,1 @@
-Makes the new login screen show on installed laptops
+Mac-style dock, Spotlight, app name in the top bar and Mac shortcuts

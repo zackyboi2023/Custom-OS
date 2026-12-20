@@ -1,0 +1,350 @@
+#!/usr/bin/python3
+"""Zack OS Spotlight: press Super+Space, type, press Enter.
+
+Finds apps, Control Panel pages and recent files, does quick sums (12*7, 15% of
+80 is 0.15*80) and searches the web. Up and Down choose, Enter opens, Esc (or
+Super+Space again) closes.
+
+It starts hidden at sign-in ("spotlight --background") so it opens instantly;
+/usr/libexec/mydistro/spotlight-toggle shows and hides it.
+"""
+import ast
+import operator
+import os
+import sys
+import urllib.parse
+
+import gi
+
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+gi.require_version("GdkX11", "3.0")
+from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, Pango  # noqa: E402
+
+GLib.set_prgname("zackos-spotlight")
+Gdk.set_program_class("Zackos-spotlight")       # picom gives this class frosted glass
+
+CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "mydistro")
+WEB = "https://www.google.com/search?q="
+MOST = 8
+
+# Control Panel pages: (page, title, icon, words people might type)
+SETTINGS = [
+    ("updates", "Updates", "system-software-update", "updates upgrade patch version"),
+    ("security", "Security", "security-high", "security firewall virus backup restore"),
+    ("wifi", "Wi-Fi", "network-wireless", "wifi wi-fi wireless internet network dns"),
+    ("network", "Bluetooth and network", "bluetooth", "bluetooth network vpn ethernet"),
+    ("power", "Battery and power", "battery", "battery power sleep lid saver performance"),
+    ("devices", "Devices", "preferences-desktop-peripherals",
+     "devices display screen monitor brightness night light keyboard mouse touchpad printer sound"),
+    ("personalise", "Personalisation", "preferences-desktop-theme",
+     "personalisation personalization wallpaper background dark light mode theme widgets dock login"),
+    ("apps", "Apps", "preferences-desktop-apps", "apps applications default startup flathub"),
+    ("accounts", "Accounts", "system-users", "accounts users password picture"),
+    ("time", "Date and time", "preferences-system-time", "date time clock timezone"),
+    ("about", "About", "computer", "about version memory storage computer specs"),
+]
+
+CSS = """
+window { background: transparent; }
+label, entry { text-shadow: none; -gtk-icon-shadow: none; }
+.panel { background: %(fill)s; border: 1px solid %(edge)s; border-radius: 18px; }
+entry.search { background: none; border: none; box-shadow: none; font-size: 22px;
+               color: %(text)s; caret-color: %(text)s; padding: 4px 2px; }
+.search-icon { color: %(dim)s; }
+list, row { background: transparent; }
+row { border-radius: 10px; padding: 6px 10px; }
+row:selected, row.chosen { background: %(pick)s; }
+.name { font-size: 15px; font-weight: 600; color: %(text)s; }
+.what { font-size: 12px; color: %(dim)s; }
+row.chosen .name { color: white; } row.chosen .what { color: rgba(255,255,255,0.82); }
+separator { background: %(edge)s; min-height: 1px; margin: 0 14px; }
+"""
+THEMES = {
+    "light": dict(fill="rgba(250, 251, 255, 0.86)", edge="rgba(20, 40, 80, 0.14)", text="#14203a",
+                  dim="rgba(20, 32, 58, 0.62)", pick="#2f6fe4"),
+    "dark": dict(fill="rgba(22, 26, 58, 0.88)", edge="rgba(255, 255, 255, 0.14)", text="#f2f4ff",
+                 dim="rgba(230, 234, 255, 0.62)", pick="#4f7df0"),
+}
+
+
+def mode():
+    try:
+        with open(os.path.join(CONF, "appearance")) as file:
+            return file.read().strip()
+    except OSError:
+        return "light"
+
+
+# --- Sums, worked out safely (only numbers and + - * / % ^ and brackets) ---
+
+ALLOWED = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+           ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow,
+           ast.USub: operator.neg, ast.UAdd: operator.pos}
+
+
+def work_out(text):
+    text = text.strip().replace("^", "**").replace("×", "*").replace("÷", "/").replace(",", "")
+    if not text or not any(c.isdigit() for c in text) or not any(c in "+-*/%" for c in text.lstrip("-")):
+        return None
+    if any(c not in "0123456789.+-*/%() " for c in text):
+        return None
+
+    def value(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.BinOp) and type(node.op) in ALLOWED:
+            left, right = value(node.left), value(node.right)
+            if isinstance(node.op, ast.Pow) and abs(right) > 100:
+                raise ValueError("too big")
+            return ALLOWED[type(node.op)](left, right)
+        if isinstance(node, ast.UnaryOp) and type(node.op) in ALLOWED:
+            return ALLOWED[type(node.op)](value(node.operand))
+        raise ValueError("not a sum")
+    try:
+        answer = value(ast.parse(text, mode="eval").body)
+    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, TypeError):
+        return None
+    if isinstance(answer, float):
+        answer = round(answer, 10)
+        if answer == int(answer) and abs(answer) < 1e15:
+            answer = int(answer)
+    return f"{answer:,}" if isinstance(answer, int) else f"{answer:,.10g}"
+
+
+def score(query, *texts):
+    """How well the words match: starts with it > a word starts with it > has it anywhere."""
+    best = 0
+    for i, text in enumerate(t for t in texts if t):
+        text = text.lower()
+        weight = 1.0 if i == 0 else 0.6          # the name counts most
+        if text.startswith(query):
+            best = max(best, 100 * weight)
+        elif any(word.startswith(query) for word in text.replace("-", " ").split()):
+            best = max(best, 70 * weight)
+        elif query in text:
+            best = max(best, 40 * weight)
+    return best
+
+
+class Result:
+    def __init__(self, name, what, icon, action, rank=0):
+        self.name, self.what, self.icon, self.action, self.rank = name, what, icon, action, rank
+
+
+class Spotlight(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Spotlight")
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_type_hint(Gdk.WindowTypeHint.DIALOG)
+        self.set_app_paintable(True)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        style = Gtk.CssProvider()
+        style.load_from_data((CSS % THEMES.get(mode(), THEMES["light"])).encode())
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        panel.get_style_context().add_class("panel")
+        bar = Gtk.Box(spacing=10, margin_start=18, margin_end=18, margin_top=10, margin_bottom=10)
+        icon = Gtk.Image(icon_name="system-search-symbolic", pixel_size=22)
+        icon.get_style_context().add_class("search-icon")
+        bar.pack_start(icon, False, False, 0)
+        self.entry = Gtk.Entry(placeholder_text="Spotlight Search", hexpand=True)
+        self.entry.get_style_context().add_class("search")
+        self.entry.connect("changed", lambda *_: self.search())
+        self.entry.connect("activate", lambda *_: self.open_chosen())
+        bar.pack_start(self.entry, True, True, 0)
+        panel.pack_start(bar, False, False, 0)
+        self.line = Gtk.Separator()
+        panel.pack_start(self.line, False, False, 0)
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, margin=8)
+        self.list.connect("row-activated", lambda _list, row: self.open(row.result))
+        panel.pack_start(self.list, False, False, 0)
+        self.add(panel)
+        self.set_size_request(680, -1)
+
+        self.connect("key-press-event", self.on_key)
+        # Clicking somewhere else closes it, but only once it has had the keyboard (on a
+        # slow start it isn't chosen yet, and that mustn't count as clicking away)
+        self.had_focus = False
+        self.connect("notify::is-active", self.focus_changed)
+        self.apps = [a for a in Gio.AppInfo.get_all() if a.should_show()]
+        self.results, self.chosen = [], 0
+
+    def place(self):
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        area = monitor.get_geometry()
+        self.move(area.x + (area.width - 680) // 2, area.y + int(area.height * 0.2))
+
+    # --- Finding things ---
+
+    def search(self):
+        query = self.entry.get_text().strip()
+        found = []
+        if query:
+            q = query.lower()
+            answer = work_out(query)
+            if answer is not None:
+                found.append(Result(f"= {answer}", "Calculator · Enter copies the answer", "accessories-calculator",
+                                    lambda a=answer: self.copy(a.replace(",", "")), 1000))
+            apps = []
+            for app in self.apps:
+                rank = score(q, app.get_display_name(), app.get_generic_name() or "",
+                             " ".join(getattr(app, "get_keywords", lambda: [])() or []),
+                             app.get_executable() or "")
+                if rank:
+                    apps.append(Result(app.get_display_name(), "App", app.get_icon(),
+                                       lambda a=app: self.launch(a), rank))
+            apps = sorted(apps, key=lambda r: -r.rank)[:5]
+            pages = []
+            for page, title, icon, words in SETTINGS:
+                rank = score(q, title, words)
+                if rank:
+                    pages.append(Result(title, "Control Panel", icon,
+                                        lambda p=page: self.run(["mydistro-control-panel", p]), rank))
+            pages = sorted(pages, key=lambda r: -r.rank)[:2]
+            # Apps and settings together, best match first (an app wins a tie)
+            found += sorted(apps + pages, key=lambda r: -r.rank)
+            files = []
+            for item in Gtk.RecentManager.get_default().get_items()[:200]:
+                rank = score(q, item.get_display_name())
+                if rank and item.exists():
+                    files.append(Result(item.get_display_name(), "Recent file", item.get_gicon(),
+                                        lambda u=item.get_uri(): Gio.AppInfo.launch_default_for_uri(u, None),
+                                        rank))
+            found += sorted(files, key=lambda r: -r.rank)[:2]
+            found.append(Result(f"Search the web for “{query}”", "Google", "web-browser",
+                                lambda: self.run(["xdg-open", WEB + urllib.parse.quote(query)])))
+        self.show_results(found[:MOST])
+
+    def show_results(self, results):
+        for row in self.list.get_children():
+            self.list.remove(row)
+        self.results, self.chosen = results, 0
+        for result in results:
+            row = Gtk.ListBoxRow()
+            row.result = result
+            box = Gtk.Box(spacing=12)
+            image = Gtk.Image(pixel_size=32)
+            if isinstance(result.icon, str):
+                image.set_from_icon_name(result.icon, Gtk.IconSize.DND)
+            elif result.icon:
+                image.set_from_gicon(result.icon, Gtk.IconSize.DND)
+            image.set_pixel_size(32)
+            box.pack_start(image, False, False, 0)
+            words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+            name = Gtk.Label(label=result.name, xalign=0, ellipsize=Pango.EllipsizeMode.END)
+            name.get_style_context().add_class("name")
+            what = Gtk.Label(label=result.what, xalign=0)
+            what.get_style_context().add_class("what")
+            words.pack_start(name, False, False, 0)
+            words.pack_start(what, False, False, 0)
+            box.pack_start(words, True, True, 0)
+            row.add(box)
+            self.list.add(row)
+        self.list.show_all()
+        self.list.set_visible(bool(results))
+        self.line.set_visible(bool(results))
+        self.highlight()
+        self.resize(680, 1)         # shrink to fit
+
+    def highlight(self):
+        for i, row in enumerate(self.list.get_children()):
+            context = row.get_style_context()
+            (context.add_class if i == self.chosen else context.remove_class)("chosen")
+
+    # --- Opening things ---
+
+    def open_chosen(self):
+        if self.results:
+            self.open(self.results[self.chosen])
+
+    def open(self, result):
+        try:
+            result.action()
+        finally:
+            self.hide()
+
+    def launch(self, app):
+        context = Gdk.Display.get_default().get_app_launch_context()
+        app.launch([], context)
+
+    @staticmethod
+    def run(command):
+        Gio.Subprocess.new(command, Gio.SubprocessFlags.NONE)
+
+    @staticmethod
+    def copy(text):
+        """xclip keeps holding the answer after Spotlight closes, until you copy something else."""
+        copier = Gio.Subprocess.new(["xclip", "-selection", "clipboard"], Gio.SubprocessFlags.STDIN_PIPE)
+        copier.communicate_utf8(text, None)
+
+    def on_key(self, _widget, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.hide()
+            return True
+        if event.keyval in (Gdk.KEY_Down, Gdk.KEY_Up, Gdk.KEY_Tab) and self.results:
+            step = -1 if event.keyval == Gdk.KEY_Up else 1
+            self.chosen = (self.chosen + step) % len(self.results)
+            self.highlight()
+            return True
+        return False
+
+    def focus_changed(self, *_):
+        if self.is_active():
+            self.had_focus = True
+        elif self.had_focus:
+            GLib.timeout_add(150, self.close_if_unfocused)
+
+    def close_if_unfocused(self):
+        if not self.is_active():
+            self.hide()
+        return False
+
+    def appear(self):
+        self.apps = [a for a in Gio.AppInfo.get_all() if a.should_show()]     # apps installed since
+        self.had_focus = False
+        self.entry.set_text("")
+        self.show_results([])
+        self.show()
+        self.place()
+        # Woken in the background, it has no "you just pressed a key" time to give the window
+        # manager, which then won't hand it the keyboard. The X server's own time does.
+        try:
+            stamp = GdkX11.x11_get_server_time(self.get_window())
+        except (TypeError, AttributeError):
+            stamp = Gdk.CURRENT_TIME
+        self.present_with_time(stamp)
+        self.get_window().focus(stamp)
+        self.entry.grab_focus()
+
+
+class App(Gtk.Application):
+    def __init__(self, background):
+        super().__init__(application_id="org.zackos.Spotlight")
+        self.window = None
+        self.quietly = background               # started at sign-in: stay hidden the first time
+
+    def do_activate(self):
+        if not self.window:
+            self.window = Spotlight(self)
+            self.window.get_child().show_all()
+            self.hold()                         # keep running while hidden
+        if self.quietly:
+            self.quietly = False
+        elif self.window.get_visible():         # Super+Space again closes it
+            self.window.hide()
+        else:
+            self.window.appear()
+
+
+if __name__ == "__main__":
+    App("--background" in sys.argv).run(None)

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- A slim bar along the top (menu, status icons, clock) and a dock at the bottom.
-     Their colours are set by /usr/libexec/mydistro/appearance for light and dark. -->
+<!-- A slim bar along the top: menu, the app you're using, weather, status icons, clock.
+     Its colours are set by /usr/libexec/mydistro/appearance for light and dark.
+     The dock at the bottom is Plank (/usr/share/mydistro/xdg/autostart/plank.desktop). -->
 <channel name="xfce4-panel" version="1.0">
   <property name="configver" type="int" value="2"/>
   <property name="panels" type="array">
     <value type="int" value="1"/>
-    <value type="int" value="2"/>
     <property name="panel-1" type="empty">
       <property name="position" type="string" value="p=6;x=0;y=0"/>
       <property name="position-locked" type="bool" value="true"/>
@@ -18,6 +18,7 @@
       </property>
       <property name="plugin-ids" type="array">
         <value type="int" value="1"/>
+        <value type="int" value="10"/>
         <value type="int" value="2"/>
         <value type="int" value="9"/>
         <value type="int" value="3"/>
@@ -25,21 +26,6 @@
         <value type="int" value="5"/>
         <value type="int" value="6"/>
         <value type="int" value="7"/>
-      </property>
-    </property>
-    <property name="panel-2" type="empty">
-      <property name="position" type="string" value="p=10;x=0;y=0"/>
-      <property name="position-locked" type="bool" value="true"/>
-      <property name="length" type="double" value="1"/>
-      <property name="length-adjust" type="bool" value="true"/>
-      <property name="size" type="uint" value="66"/>
-      <property name="icon-size" type="uint" value="48"/>
-      <property name="background-style" type="uint" value="1"/>
-      <property name="background-rgba" type="array">
-        <value type="double" value="1"/><value type="double" value="1"/><value type="double" value="1"/><value type="double" value="0.45"/>
-      </property>
-      <property name="plugin-ids" type="array">
-        <value type="int" value="8"/>
       </property>
     </property>
   </property>
@@ -86,7 +72,14 @@
       <property name="digital-time-format" type="string" value="%a %-d %b   %H:%M"/>
       <property name="digital-time-font" type="string" value="Noto Sans 10"/>
     </property>
-    <property name="plugin-8" type="string" value="docklike"/>
+    <!-- The app you're using, in bold beside the menu (like a Mac's menu bar) -->
+    <property name="plugin-10" type="string" value="genmon">
+      <property name="command" type="string" value="/usr/libexec/mydistro/topbar-app"/>
+      <property name="use-label" type="bool" value="false"/>
+      <property name="text" type="string" value=""/>
+      <property name="update-period" type="int" value="1000"/>
+      <property name="font" type="string" value="Noto Sans Bold 10"/>
+    </property>
     <!-- The weather beside the status icons. Newer versions of this add-on read these
          settings; older ones read xfce4/panel/genmon-9.rc next to docklike.rc. -->
     <property name="plugin-9" type="string" value="genmon">

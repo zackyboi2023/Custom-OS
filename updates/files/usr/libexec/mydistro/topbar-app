@@ -1,0 +1,26 @@
+#!/bin/sh
+# The name of the app you're using, in bold in the top bar (the "genmon" add-on
+# runs this every second). App names are looked up once and remembered.
+names="${XDG_RUNTIME_DIR:-/tmp}/zackos-app-names"
+window=$(xprop -root _NET_ACTIVE_WINDOW 2>/dev/null | sed -n 's/.*# \(0x[0-9a-f]*\).*/\1/p')
+case "$window" in ""|0x0) echo "<txt></txt>"; exit 0 ;; esac
+class=$(xprop -id "$window" WM_CLASS 2>/dev/null | sed -n 's/.*", "\(.*\)"$/\1/p')
+case "$class" in ""|Xfdesktop|Xfce4-panel|Plank|Zackos-widgets|Zackos-spotlight|Wrapper-2.0|zackos-spotlight) echo "<txt></txt>"; exit 0 ;; esac
+
+name=$(grep -m1 "^$class=" "$names" 2>/dev/null | cut -d= -f2-)
+if [ -z "$name" ]; then
+    lower=$(printf '%s' "$class" | tr 'A-Z' 'a-z')
+    for folder in "$HOME/.local/share/applications" /usr/share/applications /var/lib/flatpak/exports/share/applications; do
+        file=$(grep -lis -m1 "^StartupWMClass=$class\$" "$folder"/*.desktop 2>/dev/null | head -n1)
+        [ -n "$file" ] || [ ! -e "$folder/$lower.desktop" ] || file="$folder/$lower.desktop"
+        [ -n "$file" ] || file=$(ls "$folder"/*"$lower"*.desktop 2>/dev/null | head -n1)
+        [ -n "$file" ] && break
+    done
+    [ -n "$file" ] && name=$(grep -m1 '^Name=' "$file" | cut -d= -f2-)
+    case "$class" in Thunar) name="Files" ;; Xfce4-terminal) name="Terminal" ;; esac
+    [ -n "$name" ] || name=$(printf '%s' "$class" | sed 's/[-_.].*//; s/^\(.\)/\U\1/')
+    printf '%s=%s\n' "$class" "$name" >> "$names"
+fi
+# Pango markup, so &, < and > must be written out
+name=$(printf '%s' "$name" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
+echo "<txt>   <b>$name</b></txt>"

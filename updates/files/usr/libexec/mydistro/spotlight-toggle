@@ -1,0 +1,5 @@
+#!/bin/sh
+# Super+Space: shows or hides Spotlight straight away if it's already running
+# (it starts hidden at sign-in), otherwise starts it.
+gdbus call --session --dest org.zackos.Spotlight --object-path /org/zackos/Spotlight \
+    --method org.gtk.Application.Activate "{}" >/dev/null 2>&1 || exec /usr/libexec/mydistro/spotlight

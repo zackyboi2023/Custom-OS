@@ -1,0 +1,7 @@
+[Desktop Entry]
+# Spotlight waits hidden, so Super+Space opens it instantly
+Type=Application
+Name=Spotlight
+Exec=/usr/libexec/mydistro/spotlight --background
+OnlyShowIn=XFCE;
+NoDisplay=true

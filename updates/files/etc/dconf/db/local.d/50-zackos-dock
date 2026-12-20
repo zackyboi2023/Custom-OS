@@ -1,0 +1,15 @@
+# Zack OS dock (Plank) defaults. Anything changed in the dock's own settings wins.
+# After editing, run "sudo dconf update" (updates do it for you).
+[net/launchpad/plank/docks/dock1]
+theme='ZackOS-Light'
+icon-size=48
+zoom-enabled=true
+zoom-percent=165
+hide-mode='none'
+position='bottom'
+alignment='center'
+show-dock-item=false
+dock-items=['thunar.dockitem', 'firefox-esr.dockitem', 'org.gnome.Software.dockitem', 'org.gnome.Calendar.dockitem', 'org.xfce.mousepad.dockitem', 'xfce4-terminal.dockitem', 'mydistro-control-panel.dockitem']
+# Apps you open appear after these while they run, and go when they close (like a Mac)
+pinned-only=false
+current-workspace-only=false

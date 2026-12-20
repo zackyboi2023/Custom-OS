@@ -1,12 +1,12 @@
 # Zack OS: before the desktop starts, puts aside a taskbar layout from before the
-# current top bar and dock (look-version 4 since 0.4.10, which added the weather).
+# current top bar and dock (look-version 5 since 0.4.15: the dock became Plank).
 # Otherwise the panel mixes the old layout's add-ons with the new one and shows
 # "Plugin (null) could not be loaded".
 # This file is read by the login script, so every step is allowed to fail quietly.
 zackos_look() {
     zackos_conf="${XDG_CONFIG_HOME:-$HOME/.config}"
     zackos_have="$(cat "$zackos_conf/mydistro/look-version" 2>/dev/null)"
-    [ "${zackos_have:-1}" -ge 4 ] 2>/dev/null && return 0
+    [ "${zackos_have:-1}" -ge 5 ] 2>/dev/null && return 0
     # Desktop icons now line up on the right (the widgets are on the left), so
     # saved icon places from before are put aside too
     for zackos_icons in "$zackos_conf"/xfce4/desktop/icons.screen*.yaml; do
@@ -23,7 +23,30 @@ zackos_look() {
         touch "$zackos_conf/mydistro/taskbar-moved"
 }
 zackos_look || true
+
+# The dock's apps, the first time (Plank keeps one small file per app). Done here so
+# they're ready before the dock starts; afterwards people pin and unpin their own.
+zackos_dock() {
+    zackos_items="${XDG_CONFIG_HOME:-$HOME/.config}/plank/dock1/launchers"
+    # Once: the bin leaves the dock, so apps you open line up straight after your
+    # pinned ones like a Mac (Plank always adds them at the very end). Trash is still
+    # on the desktop and in Files.
+    zackos_mark="${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/dock-without-bin"
+    if [ ! -e "$zackos_mark" ]; then
+        rm -f "$zackos_items/trash.dockitem"
+        mkdir -p "${zackos_mark%/*}" && touch "$zackos_mark"
+    fi
+    [ -d "$zackos_items" ] && return 0
+    mkdir -p "$zackos_items" || return 0
+    for zackos_app in thunar firefox-esr org.gnome.Software org.gnome.Calendar org.xfce.mousepad \
+            xfce4-terminal mydistro-control-panel; do
+        [ -f "/usr/share/applications/$zackos_app.desktop" ] || continue
+        printf '[PlankDockItemPreferences]\nLauncher=file:///usr/share/applications/%s.desktop\n' \
+            "$zackos_app" > "$zackos_items/$zackos_app.dockitem"
+    done
+}
+zackos_dock || true
 # The top bar's text colour for light or dark, written before the panel starts
 /usr/libexec/mydistro/appearance top-bar >/dev/null 2>&1 || true
-unset -f zackos_look
-unset zackos_conf zackos_have zackos_panel zackos_icons
+unset -f zackos_look zackos_dock
+unset zackos_conf zackos_have zackos_panel zackos_icons zackos_items zackos_app zackos_mark

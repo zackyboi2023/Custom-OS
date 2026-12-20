@@ -1,0 +1,7 @@
+[Desktop Entry]
+# The Zack OS dock
+Type=Application
+Name=Dock
+Exec=/usr/libexec/mydistro/dock
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true
