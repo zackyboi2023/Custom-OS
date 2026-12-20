@@ -1,6 +1,7 @@
 #!/bin/sh
 set -e
 if [ "$1" = remove ]; then
+    rm -f /usr/share/themes/ZackOS-Light/gtk-3.0/gtk.gresource /usr/share/themes/ZackOS-Dark/gtk-3.0/gtk.gresource
     update-alternatives --remove desktop-background /usr/share/backgrounds/mydistro/default.jpg
     dpkg-divert --package mydistro-desktop --remove --no-rename \
         --divert /usr/lib/os-release.debian /usr/lib/os-release >/dev/null

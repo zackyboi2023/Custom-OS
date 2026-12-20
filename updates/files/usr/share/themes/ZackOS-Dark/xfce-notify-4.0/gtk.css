@@ -1,0 +1,21 @@
+/* Zack OS notifications (dark): glass cards in the top right, like a Mac.
+   Switched with Light and Dark by /usr/libexec/mydistro/appearance. */
+#XfceNotifyWindow {
+    background-color: rgba(26, 30, 64, 0.90);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 16px;
+    padding: 12px 14px;
+}
+#XfceNotifyWindow:hover { background-color: rgba(34, 39, 80, 0.95); }
+#XfceNotifyWindow label, #XfceNotifyWindow image { color: #f2f4ff; text-shadow: none; }
+#XfceNotifyWindow label#summary { font-weight: 600; font-size: 13.5px; }
+/* Every card the same width (GTK ignores a minimum width on the card itself) */
+#XfceNotifyWindow label#summary, #XfceNotifyWindow label#body { min-width: 290px; }
+#XfceNotifyWindow label#body { font-size: 12.5px; color: rgba(230, 234, 255, 0.72); }
+#XfceNotifyWindow button {
+    background: rgba(255, 255, 255, 0.10); background-image: none; border: none; box-shadow: none;
+    border-radius: 8px; color: #f2f4ff; padding: 4px 12px; margin-top: 6px; font-weight: 500;
+}
+#XfceNotifyWindow button:hover { background: rgba(255, 255, 255, 0.18); }
+#XfceNotifyWindow progressbar trough { background: rgba(255, 255, 255, 0.10); border: none; border-radius: 3px; min-height: 6px; }
+#XfceNotifyWindow progressbar progress { background: #2f6fe4; border: none; border-radius: 3px; min-height: 6px; }

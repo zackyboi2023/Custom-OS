@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Notifications: Zack OS glass cards in the top right, gone after 5 seconds.
+     The theme follows Light and Dark (/usr/libexec/mydistro/appearance). -->
+<channel name="xfce4-notifyd" version="1.0">
+  <property name="theme" type="string" value="ZackOS-Light"/>
+  <property name="notify-location" type="string" value="top-right"/>
+  <property name="expire-timeout" type="int" value="5"/>
+  <property name="initial-opacity" type="double" value="1.0"/>
+  <property name="do-fadeout" type="bool" value="true"/>
+  <property name="do-slideout" type="bool" value="true"/>
+  <property name="show-text-with-gauge" type="bool" value="true"/>
+  <!-- Keep a history, so the bell in the top bar lists recent notifications like a Mac -->
+  <property name="notification-log" type="bool" value="true"/>
+  <property name="log-level" type="string" value="always"/>
+  <property name="log-level-apps" type="string" value="all"/>
+  <property name="log-max-size-enabled" type="bool" value="true"/>
+  <property name="log-max-size" type="uint" value="100"/>
+  <!-- The bell's list: "5 minutes ago" times, the 10 newest, and no "are you sure?" on Clear -->
+  <property name="date-time-format" type="string" value="relative-times"/>
+  <property name="plugin" type="empty">
+    <property name="log-display-limit" type="int" value="10"/>
+    <property name="hide-clear-prompt" type="bool" value="true"/>
+  </property>
+</channel>

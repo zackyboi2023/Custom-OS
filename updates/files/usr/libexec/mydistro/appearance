@@ -23,14 +23,14 @@ LOOK_VERSION = 5
 RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "zackos-widgets")   # old conky cards
 
 MODES = {
-    "light": dict(gtk="Arc", icons="Papirus", scheme="default",
+    "light": dict(gtk="ZackOS-Light", wm="Arc", icons="Papirus", scheme="default",
                   wallpaper="/usr/share/backgrounds/mydistro/zackos-light.jpg",
                   bar=(1, 1, 1, 0.45), dock="ZackOS-Light",
-                  bar_text="#0F1F3D", bar_hover="rgba(15, 31, 61, 0.10)"),
-    "dark": dict(gtk="Arc-Dark", icons="Papirus-Dark", scheme="prefer-dark",
+                  bar_text="#0F1F3D", bar_hover="rgba(15, 31, 61, 0.10)", notify="ZackOS-Light"),
+    "dark": dict(gtk="ZackOS-Dark", wm="Arc-Dark", icons="Papirus-Dark", scheme="prefer-dark",
                  wallpaper="/usr/share/backgrounds/mydistro/zackos-dark.jpg",
                  bar=(0.04, 0.05, 0.14, 0.62), dock="ZackOS-Dark",
-                 bar_text="#F4F7FF", bar_hover="rgba(255, 255, 255, 0.12)"),
+                 bar_text="#F4F7FF", bar_hover="rgba(255, 255, 255, 0.12)", notify="ZackOS-Dark"),
 }
 
 
@@ -65,9 +65,11 @@ START, END = "/* Zack OS top bar: start */", "/* Zack OS top bar: end */"
 
 
 def bar_text(look):
-    """The Arc theme always colours the panel as if it were dark, so the top bar
-    gets its own text colour. Kept between two marker lines in the person's
-    gtk.css, so anything else they put there stays. True if it changed."""
+    """The top bar's text colour (the Arc theme always colours the panel as if it were
+    dark), for light or dark. (Menus and hover labels are in the ZackOS-Light and
+    ZackOS-Dark themes, in /usr/share/themes, since 0.4.16.) Kept between two
+    marker lines in the person's gtk.css, so anything else they put there stays.
+    True if it changed."""
     block = f"""{START}
 /* Written by Zack OS's Light/Dark setting. Edits between these lines are replaced. */
 .xfce4-panel.background, .xfce4-panel.background button,
@@ -105,21 +107,32 @@ def login_wallpaper(path):
         pass
 
 
+def gtk_theme(look):
+    """ZackOS-Light/Dark need the link to Arc's styles that the package makes when it
+    installs. Without it apps would look unstyled, so fall back to plain Arc."""
+    if os.path.exists(f"/usr/share/themes/{look['gtk']}/gtk-3.0/gtk.gresource"):
+        return look["gtk"]
+    return look["wm"]
+
+
 def apply(mode, restart=True):
     """restart=False at sign-in: the panel is still starting then, and restarting
     it halfway breaks it. The top bar's colour was written before it started."""
     look = MODES[mode]
     restart_bar = bar_text(look) and restart
-    xfconf("xsettings", "/Net/ThemeName", "string", look["gtk"])
+    gtk = gtk_theme(look)
+    xfconf("xsettings", "/Net/ThemeName", "string", gtk)
     xfconf("xsettings", "/Net/IconThemeName", "string", look["icons"])
-    xfconf("xfwm4", "/general/theme", "string", look["gtk"])
-    for key, value in (("color-scheme", look["scheme"]), ("gtk-theme", look["gtk"]), ("icon-theme", look["icons"])):
+    xfconf("xfwm4", "/general/theme", "string", look["wm"])
+    for key, value in (("color-scheme", look["scheme"]), ("gtk-theme", gtk), ("icon-theme", look["icons"])):
         subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value], capture_output=True)
     # The wallpaper of every screen the desktop knows about
     listed = subprocess.run(["xfconf-query", "-c", "xfce4-desktop", "-l"], capture_output=True, text=True).stdout
     for prop in listed.split():
         if prop.endswith("/last-image"):
             xfconf("xfce4-desktop", prop, "string", look["wallpaper"])
+    # Notifications (their cards are themes in /usr/share/themes/ZackOS-*/xfce-notify-4.0)
+    xfconf("xfce4-notifyd", "/theme", "string", look["notify"])
     # The dock (Plank) changes theme straight away
     subprocess.run(["gsettings", "set", "net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/",
                     "theme", look["dock"]], capture_output=True)
@@ -175,7 +188,13 @@ def sign_in():
                               "Zack OS has a new look",
                               "Switch between light and dark in Control Panel > Personalisation."])
         write("look-version", str(LOOK_VERSION))
-    login_wallpaper(MODES.get(read("appearance", "light"), MODES["light"])["wallpaper"])
+    look = MODES.get(read("appearance", "light"), MODES["light"])
+    login_wallpaper(look["wallpaper"])
+    xfconf("xfce4-notifyd", "/theme", "string", look["notify"])    # Zack OS notification cards
+    # Zack OS menus and hover labels (moves anyone still on plain Arc across)
+    gtk = gtk_theme(look)
+    xfconf("xsettings", "/Net/ThemeName", "string", gtk)
+    subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtk], capture_output=True)
     time.sleep(2)       # let the desktop draw first
     start_widgets()
 

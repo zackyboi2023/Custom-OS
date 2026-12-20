@@ -9,6 +9,8 @@ simple() { xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s true;
 xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s false
 picom --config /usr/share/mydistro/picom.conf
 [ -e "$off" ] && { simple; exit 0; }      # turned off while running
-# The graphics driver can't do it: try without the graphics card
-picom --config /usr/share/mydistro/picom.conf --backend xrender
+# The graphics driver can't do it: try without the graphics card. That way can't
+# do the dual_kawase blur, so use a gaussian blur to keep the frosted glass.
+picom --config /usr/share/mydistro/picom.conf --backend xrender \
+    --blur-method gaussian --blur-size 15 --blur-deviation 5
 simple

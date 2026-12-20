@@ -1,0 +1,34 @@
+/* Zack OS Light: the Arc theme plus Zack OS menus and hover labels.
+   Arc's own styles come from gtk.gresource, a link to Arc's that the
+   mydistro-desktop package makes when it installs (postinst).
+   Light/Dark in Control Panel switches between ZackOS-Light and ZackOS-Dark, and
+   every open app picks the change up straight away. */
+@import url("resource:///org/gnome/arc-theme/gtk-main.css");
+
+/* Menus: right-click menus, the notification list and the top bar's menus. Their
+   rounded corners and shadow come from picom (/usr/share/mydistro/picom.conf). */
+menu, .menu, .context-menu,
+.csd menu, .csd .menu, .csd .context-menu {
+    background-color: #F7F8FC; color: #14203A;
+    border: none; padding: 6px 0; box-shadow: none;
+}
+menu menuitem, .menu menuitem, .context-menu menuitem {
+    color: #14203A; border-radius: 6px; margin: 0 6px; padding: 5px 10px;
+    text-shadow: none; min-height: 18px;
+}
+menu menuitem:hover, .menu menuitem:hover, .context-menu menuitem:hover {
+    background-color: #2F6FE4; color: #FFFFFF;
+}
+menu menuitem:hover label, menu menuitem:hover accelerator, menu menuitem:hover arrow,
+menu menuitem:hover image { color: #FFFFFF; }
+menu menuitem:disabled, menu menuitem:disabled label { color: rgba(20, 32, 58, 0.55); }
+menu menuitem accelerator { color: rgba(20, 32, 58, 0.55); }
+menu separator, .menu separator, .csd menu separator, .csd .menu separator { background-color: rgba(20, 40, 80, 0.10); margin: 5px 12px; min-height: 1px; }
+
+/* Hover labels (tooltips): small and rounded */
+tooltip, tooltip.background, .csd tooltip, .csd tooltip.background {
+    background-color: rgba(248, 249, 252, 0.97); border: 1px solid rgba(20, 40, 80, 0.14);
+    border-radius: 8px; box-shadow: none; text-shadow: none;
+}
+tooltip label, tooltip * { color: #14203A; text-shadow: none; }
+tooltip label { padding: 2px 4px; font-size: 12px; }

@@ -1,1 +1,1 @@
-Mac-style dock, Spotlight, app name in the top bar and Mac shortcuts
+Notifications and menus get the Zack OS look

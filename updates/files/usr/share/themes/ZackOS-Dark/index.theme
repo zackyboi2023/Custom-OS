@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Zack OS Dark
+Comment=Arc with Zack OS menus, hover labels and notifications
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=ZackOS-Dark
+MetacityTheme=Arc-Dark
+IconTheme=Papirus-Dark

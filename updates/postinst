@@ -6,6 +6,16 @@ set -e
 
 ln -sf ../usr/lib/os-release /etc/os-release
 
+# Zack OS Light/Dark themes are Arc plus Zack OS menus and hover labels. They use
+# Arc's packed styles, so link them in (made here because Git on Windows can't
+# carry links). Arc comes with the arc-theme package.
+for look in Light:Arc Dark:Arc-Dark; do
+    if [ -e "/usr/share/themes/${look#*:}/gtk-3.0/gtk.gresource" ]; then
+        ln -sfn "/usr/share/themes/${look#*:}/gtk-3.0/gtk.gresource" \
+            "/usr/share/themes/ZackOS-${look%%:*}/gtk-3.0/gtk.gresource"
+    fi
+done
+
 mkdir -p /usr/share/images/desktop-base
 update-alternatives --install /usr/share/images/desktop-base/desktop-background \
     desktop-background /usr/share/backgrounds/mydistro/default.jpg 200
