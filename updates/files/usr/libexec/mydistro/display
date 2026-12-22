@@ -1,0 +1,172 @@
+#!/usr/bin/python3
+"""Zack OS display size, like Windows' Settings > Display. Used by Control Panel.
+
+  display status            what Control Panel shows (as JSON)
+  display resolution WxH    change the screen's resolution, e.g. 1366x768
+  display scale PERCENT     make everything bigger: 100, 125, 150, 175 or 200
+  display apply             at sign-in (from appearance): puts the chosen resolution back
+
+Scale grows the text (so apps and menus grow with it), the top bar, the dock,
+the pointer and the desktop widgets, and takes effect straight away. It's kept in
+the normal Xfce settings. The resolution is kept in ~/.config/mydistro/display
+and only for the screen it was chosen on, so a different screen starts normally.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "mydistro")
+SAVED = os.path.join(CONF, "display")
+SCALES = [100, 125, 150, 175, 200]
+# Sizes at 100%; they're multiplied by the scale
+PANEL, PANEL_ICONS, DOCK, CURSOR, DPI = 30, 16, 48, 24, 96
+DOCK_PATH = "net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/"
+
+
+def run(*args):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=15).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def xfconf_get(channel, prop):
+    return run("xfconf-query", "-c", channel, "-p", prop).strip()
+
+
+def xfconf_set(channel, prop, kind, value):
+    subprocess.run(["xfconf-query", "-c", channel, "-p", prop, "-n", "-t", kind, "-s", str(value)],
+                   capture_output=True)
+
+
+def load():
+    try:
+        with open(SAVED) as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return {}
+
+
+def save(data):
+    os.makedirs(CONF, exist_ok=True)
+    with open(SAVED + ".new", "w") as file:
+        json.dump(data, file)
+    os.replace(SAVED + ".new", SAVED)
+
+
+def screen():
+    """The main screen: its name, resolutions (biggest first), the current one
+    and the screen's own best one."""
+    screens, this = [], None
+    for line in run("xrandr", "--query").splitlines():
+        head = re.match(r"^(\S+) (connected|disconnected)( primary)?", line)
+        if head:
+            this = None
+            if head.group(2) == "connected":
+                this = {"output": head.group(1), "primary": bool(head.group(3)),
+                        "modes": [], "current": None, "preferred": None}
+                screens.append(this)
+            continue
+        mode = re.match(r"^\s+(\d+)x(\d+)i?\s+(.*)$", line)
+        if this and mode:
+            size = f"{mode.group(1)}x{mode.group(2)}"
+            if size not in this["modes"]:
+                this["modes"].append(size)
+            if "*" in mode.group(3):
+                this["current"] = size
+            if "+" in mode.group(3):
+                this["preferred"] = size
+    if not screens:
+        return None, [], None, None
+    main = next((s for s in screens if s["primary"]), screens[0])
+    modes = sorted(main["modes"], key=lambda m: [int(n) for n in m.split("x")], reverse=True)
+    modes = [m for m in modes if int(m.split("x")[0]) >= 800 and int(m.split("x")[1]) >= 600] or modes
+    return main["output"], modes, main["current"], main["preferred"] or (modes[0] if modes else None)
+
+
+def scale_now():
+    dpi = xfconf_get("xsettings", "/Xft/DPI")
+    try:
+        percent = round(int(dpi) / DPI * 100) if int(dpi) > 0 else 100
+    except ValueError:
+        percent = 100
+    return min(SCALES, key=lambda s: abs(s - percent))
+
+
+def mode_command(output, size, preferred):
+    """The screen's own best setting (and refresh rate) for its recommended size."""
+    if size == preferred:
+        return ["xrandr", "--output", output, "--preferred"]
+    return ["xrandr", "--output", output, "--mode", size]
+
+
+def restart_dock():
+    """Plank doesn't move to the new bottom of the screen by itself. Its watchdog
+    (/usr/libexec/mydistro/dock) starts it again; the note says this isn't a crash."""
+    if subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "plank"], capture_output=True).returncode:
+        return
+    note = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "zackos-dock-restart")
+    open(note, "w").close()
+    subprocess.run(["pkill", "-HUP", "-u", str(os.getuid()), "-x", "plank"], capture_output=True)
+
+
+def set_resolution(size):
+    output, modes, _current, preferred = screen()
+    if not output or size not in modes:
+        print(f"{size} isn't offered by this screen", file=sys.stderr)
+        return 1
+    result = subprocess.run(mode_command(output, size, preferred), capture_output=True)
+    if result.returncode == 0:
+        restart_dock()
+        data = load()
+        data["resolution"] = {"output": output, "size": size}
+        save(data)
+    return result.returncode
+
+
+def set_scale(percent):
+    if percent not in SCALES:
+        print(f"choose one of {SCALES}", file=sys.stderr)
+        return 1
+    s = percent / 100
+    xfconf_set("xsettings", "/Xft/DPI", "int", round(DPI * s))          # text, and apps with it
+    xfconf_set("xsettings", "/Gtk/CursorThemeSize", "int", round(CURSOR * s))
+    xfconf_set("xfce4-panel", "/panels/panel-1/size", "uint", round(PANEL * s))
+    xfconf_set("xfce4-panel", "/panels/panel-1/icon-size", "uint", round(PANEL_ICONS * s))
+    subprocess.run(["gsettings", "set", DOCK_PATH, "icon-size", str(round(DOCK * s))], capture_output=True)
+    # The desktop widgets follow the text size by themselves
+    return 0
+
+
+def apply():
+    """At sign-in: put the chosen resolution back, if it's the same screen."""
+    chosen = load().get("resolution")
+    if not chosen:
+        return 0
+    output, modes, current, preferred = screen()
+    if output == chosen.get("output") and chosen.get("size") in modes and current != chosen["size"]:
+        if subprocess.run(mode_command(output, chosen["size"], preferred), capture_output=True).returncode == 0:
+            restart_dock()
+    return 0
+
+
+def main(args):
+    if args[:1] == ["status"]:
+        output, modes, current, preferred = screen()
+        print(json.dumps({"output": output, "resolutions": modes, "current": current,
+                          "recommended": preferred, "scale": scale_now(), "scales": SCALES}))
+        return 0
+    if args[:1] == ["resolution"] and len(args) == 2:
+        return set_resolution(args[1])
+    if args[:1] == ["scale"] and len(args) == 2 and args[1].isdigit():
+        return set_scale(int(args[1]))
+    if args[:1] == ["apply"]:
+        return apply()
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

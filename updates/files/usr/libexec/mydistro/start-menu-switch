@@ -1,0 +1,48 @@
+#!/usr/bin/python3
+"""Once, before the desktop starts (from /etc/X11/Xsession.d/62mydistro-look): turns
+the old big app menu (Whisker) at the top left into the short Zack OS menu, keeping
+the rest of the top bar as it is. New accounts get the Zack OS menu from the
+defaults, so there's nothing to change for them."""
+import os, xml.etree.ElementTree as ET
+
+conf = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+mark = os.path.join(conf, "mydistro", "start-menu-v1")
+panel = os.path.join(conf, "xfce4", "xfconf", "xfce-perchannel-xml", "xfce4-panel.xml")
+SETTINGS = [
+    ("button-icon", "string", "/usr/share/pixmaps/mydistro.png"),
+    ("show-button-title", "bool", "true"),
+    ("button-title", "string", "Zack OS"),
+    ("custom-menu", "bool", "true"),
+    ("custom-menu-file", "string", "/usr/share/mydistro/start-menu.menu"),
+    ("show-menu-icons", "bool", "false"),
+    ("show-generic-names", "bool", "false"),
+    ("show-tooltips", "bool", "false"),
+]
+
+def done():
+    os.makedirs(os.path.dirname(mark), exist_ok=True)
+    open(mark, "w").close()
+
+if os.path.exists(mark):
+    raise SystemExit
+if not os.path.exists(panel):
+    done()
+    raise SystemExit
+tree = ET.parse(panel)
+changed = False
+for plugins in tree.getroot().iter("property"):
+    if plugins.get("name") != "plugins":
+        continue
+    for plugin in plugins.findall("property"):
+        if plugin.get("value") != "whiskermenu":
+            continue
+        plugin.set("value", "applicationsmenu")
+        for old in list(plugin):
+            plugin.remove(old)
+        for name, kind, value in SETTINGS:
+            ET.SubElement(plugin, "property", name=name, type=kind, value=value)
+        changed = True
+if changed:
+    os.replace(panel, panel + ".before-zack-os-menu")      # a copy, just in case
+    tree.write(panel, encoding="UTF-8", xml_declaration=True)
+done()

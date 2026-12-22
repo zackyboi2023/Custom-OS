@@ -14,7 +14,7 @@ PAGES = [
          "preferences-system-network", "nm-connection-editor", "ethernet cable vpn proxy ip address dns"),
     ]),
     ("devices", "Devices", "preferences-desktop-peripherals", [
-        ("Display", "Resolution, brightness and extra screens",
+        ("Extra screens", "Projectors, second screens and brightness",
          "preferences-desktop-display", "xfce4-display-settings", "monitor screen resolution projector scale"),
         ("Sound", "Volume, speakers and microphones",
          "multimedia-volume-control", "pavucontrol", "audio volume speaker microphone headphones"),

@@ -32,3 +32,68 @@ tooltip, tooltip.background, .csd tooltip, .csd tooltip.background {
 }
 tooltip label, tooltip * { color: #F2F4FF; text-shadow: none; }
 tooltip label { padding: 2px 4px; font-size: 12px; }
+
+/* ---- Mac look for every app (Zack OS 0.5.1) ---------------------------------
+   Rounded buttons and text boxes, blue for selection and switches, and red /
+   yellow / green window buttons in apps that draw their own title bar. The
+   window title bars of all other apps are in ../xfwm4 (themes/make-window-theme.py). */
+@define-color accent_color #2F7BFF;
+
+/* Selection, like a Mac's blue */
+*:selected, *:selected:focus, row:selected, row:selected:focus,
+treeview.view:selected, treeview.view:selected:focus, iconview:selected,
+flowbox flowboxchild:selected, calendar:selected, selection, entry selection, label selection {
+    background-color: #2F7BFF; color: #FFFFFF;
+}
+row:selected label, row:selected image { color: #FFFFFF; }
+
+/* Buttons and text boxes */
+button { border-radius: 6px; }
+button.suggested-action, button.default {
+    background-image: none; background-color: #2F7BFF; border-color: #2A6FE6; color: #FFFFFF;
+}
+button.suggested-action:hover { background-color: #4A8DFF; }
+button.destructive-action { background-image: none; background-color: #E5484D; border-color: #D63E43; color: #FFFFFF; }
+entry, spinbutton, combobox button.combo { border-radius: 6px; }
+entry:focus, spinbutton:focus { border-color: #2F7BFF; box-shadow: inset 0 0 0 1px #2F7BFF; }
+popover, popover.background { border-radius: 10px; }
+
+/* Switches, sliders and progress */
+switch {
+    border-radius: 13px; background-color: rgba(255, 255, 255, 0.22); background-image: none; border: none;
+    box-shadow: none; min-width: 42px; min-height: 24px; padding: 0; color: transparent; font-size: 0;
+}
+switch:checked { background-color: #2F7BFF; }
+switch slider {
+    border-radius: 50%; min-width: 20px; min-height: 20px; margin: 2px; border: none;
+    background-color: #FFFFFF; background-image: none; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+switch image { color: transparent; }
+scale highlight, progressbar progress, levelbar block.filled {
+    background-image: none; background-color: #2F7BFF; border-color: #2F7BFF;
+}
+
+/* Title bars drawn by apps themselves (GTK "headerbar"): traffic lights on the left */
+headerbar button.titlebutton, .titlebar button.titlebutton {
+    min-width: 14px; min-height: 14px; padding: 0; margin: 0 3px; border-radius: 50%;
+    background-image: none; box-shadow: none; border: 1px solid rgba(0, 0, 0, 0.10);
+    color: transparent; -gtk-icon-shadow: none;
+}
+headerbar button.titlebutton image, .titlebar button.titlebutton image { -gtk-icon-transform: scale(0.7); }
+headerbar button.titlebutton.close, .titlebar button.titlebutton.close { background-color: #FF5F57; }
+headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize { background-color: #FEBC2E; }
+headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize { background-color: #28C840; }
+headerbar:hover button.titlebutton, .titlebar:hover button.titlebutton { color: rgba(0, 0, 0, 0.55); }
+headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton {
+    background-color: #4A4D5E; border-color: transparent;
+}
+headerbar .title { font-weight: 600; }
+decoration { border-radius: 10px 10px 0 0; }
+
+.thunar scrolledwindow.sidebar treeview.view:selected, .thunar scrolledwindow.sidebar treeview.view:active,
+.nemo-window .sidebar .view.cell:selected, filechooser placessidebar.sidebar row:selected,
+.nautilus-window placessidebar.sidebar row:selected {
+    background: #2F7BFF; color: #FFFFFF;
+}
+filechooser placessidebar.sidebar row:selected label, filechooser placessidebar.sidebar row:selected .sidebar-icon,
+.nautilus-window placessidebar.sidebar row:selected label { color: #FFFFFF; }

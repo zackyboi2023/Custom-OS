@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=About Zack OS
+Exec=mydistro-control-panel about
+Icon=computer
+Categories=X-ZackOS;
+NoDisplay=false

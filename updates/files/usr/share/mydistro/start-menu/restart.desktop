@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Restart…
+Exec=/usr/libexec/mydistro/power restart
+Icon=system-reboot
+Categories=X-ZackOS;
+NoDisplay=false

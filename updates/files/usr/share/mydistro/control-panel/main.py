@@ -13,6 +13,9 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 from accounts import AccountsPage  # noqa: E402
 from appearance import appearance_card  # noqa: E402
 from clock import ClockPage  # noqa: E402
+import look  # noqa: E402
+from widget_picker import WidgetsPage  # noqa: E402
+from display import DisplayPage  # noqa: E402
 from nightlight import night_light_card  # noqa: E402
 from power import PowerPage, is_laptop, title as power_title  # noqa: E402
 from security import SecurityPage  # noqa: E402
@@ -23,19 +26,8 @@ from updates import UpdatesPage  # noqa: E402
 from widgets import card, label, row, tile, tiles  # noqa: E402
 from wifi import WifiPage  # noqa: E402
 
-# Colours come from the current theme, so light and dark both work.
-CSS = b"""
-.cp-title      { font-size: 1.7em; font-weight: 300; }
-.cp-heading    { font-size: 1.25em; }
-.cp-subheading { font-weight: bold; margin-top: 8px; }
-.cp-strong     { font-weight: bold; }
-.cp-card, .cp-tile { background-color: alpha(@theme_fg_color, 0.05); border-radius: 6px; }
-.cp-card       { padding: 16px; }
-.cp-tile       { padding: 12px; border: none; background-image: none; box-shadow: none; }
-.cp-tile:hover { background-color: alpha(@theme_fg_color, 0.11); }
-.cp-tile:focus { box-shadow: inset 0 0 0 2px @theme_selected_bg_color; }
-.cp-side row   { padding: 9px 12px; }
-"""
+
+SIDE_WIDTH = 236
 
 
 def launch(command):
@@ -51,6 +43,8 @@ OWN_PAGES = [
     ("updates", "Updates", "system-software-update", "updates upgrade patch version security install"),
     ("security", "Security", "security-high", "security firewall protect virus backup backups restore safe"),
     ("wifi", "Wi-Fi", "network-wireless", "wifi wi-fi wireless internet network connect password online dns google cloudflare"),
+    ("display", "Display", "preferences-desktop-display", "display screen size scale resolution bigger smaller zoom text monitor"),
+    ("widgets", "Widgets", "view-grid", "widgets desktop weather clock music calendar battery system news photos world clocks quick controls"),
     ("power", power_title(), "battery" if is_laptop() else "preferences-system-power", "battery power charge charging lid sleep saver performance mode low"),
     ("accounts", "Accounts", "system-users", "accounts users people family password add remove administrator"),
     ("time", "Date and time", "preferences-system-time", "date time clock timezone"),
@@ -60,15 +54,25 @@ OWN_PAGES = [
 
 class Window(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Control Panel", default_width=980, default_height=640,
+        super().__init__(application=app, title="Control Panel", default_width=980, default_height=660,
                          icon_name="preferences-system")
         self.pages = [(key, title, icon, installed(entries)) for key, title, icon, entries in PAGES]
         self.pages = [page for page in self.pages if page[3]]
+
+        # Like System Settings on a Mac, in Zack OS's frosted glass (look.py): no title
+        # bar; traffic lights in the sidebar and the page's name in a toolbar.
+        self.get_style_context().add_class("cp-window")
+        self.set_titlebar(look.no_titlebar())
+        self.titles, self.back_list, self.forward_list = {}, [], []
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=100)
         self.side = Gtk.ListBox()
         self.side.get_style_context().add_class("cp-side")
         self.side.connect("row-selected", self.selected)
+        order = [key for group in look.GROUPS for key in group]
+        place = lambda row: order.index(row.key) if row.key in order else len(order)  # noqa: E731
+        self.side.set_sort_func(lambda a, b: place(a) - place(b))
+        self.side.set_header_func(self.group_gap)
 
         # Home's update summary is filled in by the Updates page
         self.home_icon = Gtk.Image(icon_name="system-software-update", pixel_size=40)
@@ -77,9 +81,9 @@ class Window(Gtk.ApplicationWindow):
         updates = UpdatesPage(self.update_summary)
 
         self.add_page("home", "Home", "go-home", self.home())
-        own = {"updates": updates, "security": SecurityPage(self.open), "wifi": WifiPage(),
+        own = {"updates": updates, "security": SecurityPage(self.open), "wifi": WifiPage(), "display": DisplayPage(self), "widgets": WidgetsPage(),
                "power": PowerPage(), "accounts": AccountsPage(self), "time": ClockPage(), "about": self.about()}
-        for key, title, icon, _words in OWN_PAGES[:3]:
+        for key, title, icon, _words in OWN_PAGES[:5]:
             self.add_page(key, title, icon, own[key])
         for key, title, icon, entries in self.pages:
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
@@ -91,13 +95,14 @@ class Window(Gtk.ApplicationWindow):
                 box.pack_start(shortcuts_card(), False, False, 0)
             box.pack_start(tiles(self.entry_tile(entry) for entry in entries), False, False, 0)
             self.add_page(key, title, icon, box)
-        for key, title, icon, _words in OWN_PAGES[3:]:
+        for key, title, icon, _words in OWN_PAGES[5:]:
             self.add_page(key, title, icon, own[key])
 
         self.results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.stack.add_named(self.framed("Search results", self.results), "search")
 
-        self.search = Gtk.SearchEntry(placeholder_text="Find a setting", margin=10)
+        self.search = Gtk.SearchEntry(placeholder_text="Search", margin_start=12, margin_end=12,
+                                      margin_top=0, margin_bottom=8)
         self.search.connect("search-changed", self.searched)
         self.search.connect("stop-search", lambda _: self.search.set_text(""))
         self.search.connect("activate", self.open_first_result)
@@ -105,18 +110,26 @@ class Window(Gtk.ApplicationWindow):
 
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.add(self.side)
-        sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=230)
+        sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=SIDE_WIDTH)
+        sidebar.get_style_context().add_class("cp-sidebar")
+        sidebar.pack_start(look.draggable(look.traffic_lights(self), self), False, False, 0)
         sidebar.pack_start(self.search, False, False, 0)
+        sidebar.pack_start(look.account_card(lambda: self.open("accounts")), False, False, 0)
         sidebar.pack_start(scroll, True, True, 0)
         if shutil.which(ADVANCED[1]):
-            more = Gtk.Button(label=ADVANCED[0], relief=Gtk.ReliefStyle.NONE, margin=8)
+            more = Gtk.Button(label=ADVANCED[0], relief=Gtk.ReliefStyle.NONE, margin=10)
+            more.get_style_context().add_class("cp-link")
             more.connect("clicked", lambda _: launch(ADVANCED[1]))
             sidebar.pack_start(more, False, False, 0)
 
+        bar, self.page_title, self.back_button, self.forward_button = look.toolbar(
+            self, self.go_back, self.go_forward)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(bar, False, False, 0)
+        page.pack_start(self.stack, True, True, 0)
         layout = Gtk.Box()
         layout.pack_start(sidebar, False, False, 0)
-        layout.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
-        layout.pack_start(self.stack, True, True, 0)
+        layout.pack_start(page, True, True, 0)
         self.add(layout)
         self.show_all()
         self.open("home")
@@ -125,19 +138,22 @@ class Window(Gtk.ApplicationWindow):
     # --- Pages ---
 
     def framed(self, title, content):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin=28)
-        box.pack_start(label(title, "cp-title"), False, False, 0)
+        # The page's name is in the toolbar, like a Mac
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_start=26, margin_end=26,
+                      margin_top=4, margin_bottom=24)
+        look.group_cards(content)
         box.pack_start(content, True, True, 0)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.add(box)
         return scroll
 
     def add_page(self, key, title, icon, content):
+        self.titles[key] = title
         self.stack.add_named(self.framed(title, content), key)
         line = Gtk.ListBoxRow()
         line.key = key
-        box = Gtk.Box(spacing=12)
-        box.pack_start(Gtk.Image(icon_name=icon, pixel_size=22), False, False, 0)
+        box = Gtk.Box(spacing=10)
+        box.pack_start(look.chip(key), False, False, 0)
         box.pack_start(label(title), True, True, 0)
         line.add(box)
         self.side.add(line)
@@ -199,11 +215,51 @@ class Window(Gtk.ApplicationWindow):
             if line.key == key:
                 self.search.set_text("") if hasattr(self, "search") else None
                 self.side.select_row(line)
-                self.stack.set_visible_child_name(key)
+                self.show_page(key)
 
     def selected(self, _list, line):
         if line:
-            self.stack.set_visible_child_name(line.key)
+            self.show_page(line.key)
+
+    def show_page(self, key, remember=True):
+        now = self.stack.get_visible_child_name()
+        if remember and now and now != key and now != "search":
+            self.back_list.append(now)
+            self.forward_list.clear()
+        self.stack.set_visible_child_name(key)
+        if hasattr(self, "page_title"):
+            self.page_title.set_text(self.titles.get(key, "Search results" if key == "search" else ""))
+            self.back_button.set_sensitive(bool(self.back_list))
+            self.forward_button.set_sensitive(bool(self.forward_list))
+
+    def travel(self, source, target):
+        if not source:
+            return
+        now = self.stack.get_visible_child_name()
+        key = source.pop()
+        if now and now != "search":
+            target.append(now)
+        for line in self.side.get_children():
+            if line.key == key:
+                self.side.handler_block_by_func(self.selected)
+                self.side.select_row(line)
+                self.side.handler_unblock_by_func(self.selected)
+        self.show_page(key, remember=False)
+
+    def go_back(self):
+        self.travel(self.back_list, self.forward_list)
+
+    def go_forward(self):
+        self.travel(self.forward_list, self.back_list)
+
+    def group_gap(self, row, before):
+        """A small gap between the sidebar's groups, like a Mac."""
+        group = lambda r: next((i for i, g in enumerate(look.GROUPS) if r.key in g), len(look.GROUPS))  # noqa: E731
+        if before and group(before) != group(row):
+            if not row.get_header():
+                row.set_header(Gtk.Box(height_request=8))
+        else:
+            row.set_header(None)
 
     def matches(self):
         wanted = self.search.get_text().lower().split()
@@ -231,7 +287,7 @@ class Window(Gtk.ApplicationWindow):
                                 else label("Nothing found. Try a different word.", "dim-label"), False, False, 0)
         self.results.show_all()
         self.side.unselect_all()
-        self.stack.set_visible_child_name("search")
+        self.show_page("search", remember=False)
 
     def open_first_result(self, _entry):
         found = self.matches() if self.search.get_text().strip() else []
@@ -257,10 +313,7 @@ class App(Gtk.Application):
     def do_command_line(self, command_line):
         arguments = command_line.get_arguments()[1:]
         if not self.window:
-            style = Gtk.CssProvider()
-            style.load_from_data(CSS)
-            Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style,
-                                                     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            look.follow_mode()
             self.window = Window(self)
             self.window.connect("destroy", lambda _: setattr(self, "window", None))
         if arguments:

@@ -38,14 +38,29 @@ zackos_dock() {
     fi
     [ -d "$zackos_items" ] && return 0
     mkdir -p "$zackos_items" || return 0
+    # Your apps | coding apps (the divider is a dock item that does nothing)
     for zackos_app in thunar firefox-esr org.gnome.Software org.gnome.Calendar org.xfce.mousepad \
-            xfce4-terminal mydistro-control-panel; do
+            divider xfce4-terminal code; do
+        if [ "$zackos_app" = divider ]; then
+            printf '[PlankDockItemPreferences]\nLauncher=file:///usr/share/mydistro/dock/divider.desktop\n' \
+                > "$zackos_items/divider.dockitem"
+            continue
+        fi
         [ -f "/usr/share/applications/$zackos_app.desktop" ] || continue
         printf '[PlankDockItemPreferences]\nLauncher=file:///usr/share/applications/%s.desktop\n' \
             "$zackos_app" > "$zackos_items/$zackos_app.dockitem"
     done
+    # New accounts already have the sections
+    mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro" &&
+        touch "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/dock-sections-v1"
 }
 zackos_dock || true
+# Once: the big app menu at the top left becomes the short Zack OS menu (0.5.1).
+# Stop a settings service left from the last session first, or it writes the old one back.
+if [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/start-menu-v1" ]; then
+    pkill -u "$(id -u)" -x xfconfd 2>/dev/null
+    /usr/libexec/mydistro/start-menu-switch >/dev/null 2>&1 || true
+fi
 # The top bar's text colour for light or dark, written before the panel starts
 /usr/libexec/mydistro/appearance top-bar >/dev/null 2>&1 || true
 unset -f zackos_look zackos_dock

@@ -1,0 +1,19 @@
+<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"
+ "http://www.freedesktop.org/standards/menu-spec/menu-1.0.dtd">
+<!-- The Zack OS menu (top left of the top bar). Its items are the .desktop files in
+     /usr/share/mydistro/start-menu, in the order below. To add one, put a .desktop
+     file there with Categories=X-ZackOS; and add its name to the list. -->
+<Menu>
+  <Name>Zack OS</Name>
+  <AppDir>/usr/share/mydistro/start-menu</AppDir>
+  <Include><Category>X-ZackOS</Category></Include>
+  <Layout>
+    <Filename>about.desktop</Filename>
+    <Filename>control-panel.desktop</Filename>
+    <Filename>app-store.desktop</Filename>
+    <Separator/>
+    <Filename>sleep.desktop</Filename>
+    <Filename>restart.desktop</Filename>
+    <Filename>shut-down.desktop</Filename>
+  </Layout>
+</Menu>

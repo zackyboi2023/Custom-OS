@@ -1,9 +1,11 @@
 #!/usr/bin/python3
-"""Puts newly installed apps on the desktop, and takes them off when they are
-removed. Runs as the user: when they sign in, and whenever an app folder changes
-(see mydistro-desktop-shortcuts.path).
+"""Puts newly installed apps on the desktop and in the dock, and takes the desktop
+icons off when they are removed. Runs as the user: when they sign in, and whenever
+an app folder changes (see mydistro-desktop-shortcuts.path).
 
 Apps that came with the OS are left out. A shortcut the user deletes stays deleted.
+In the dock, a new app goes with your apps, before the divider (the coding apps
+are after it). Control Panel > Apps turns either off.
 """
 import glob
 import hashlib
@@ -30,6 +32,8 @@ FOLDERS = [
 STATE = f"{HOME}/.local/state/mydistro/desktop-shortcuts.json"
 # The switch in Control Panel > Apps creates this file (shortcuts.py)
 TURNED_OFF = f"{HOME}/.config/mydistro/no-desktop-shortcuts"
+NOT_IN_DOCK = f"{HOME}/.config/mydistro/no-dock-new-apps"
+DIVIDER = "file:///usr/share/mydistro/dock/divider.desktop"
 
 
 def installing():
@@ -135,6 +139,34 @@ def put(source, target):
     return total
 
 
+def add_to_dock(paths):
+    """Pins apps in the dock, just before the divider. The dock can only add at the
+    end, so the divider and what's after it come off and go back on after the app.
+    (Apps that are open but not pinned sit in front of them until they close.)"""
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+
+    def call(method, *args):
+        try:
+            return bus.call_sync("net.launchpad.plank", "/net/launchpad/plank/dock1",
+                                 "net.launchpad.plank.Items", method,
+                                 GLib.Variant("(s)", args) if args else None, None,
+                                 Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+        except GLib.Error:
+            return None
+
+    pinned = call("GetPersistentApplications")
+    if pinned is None:
+        return          # the dock isn't running
+    uris = [f"file://{path}" for path in paths if f"file://{path}" not in pinned]
+    if not uris:
+        return
+    after = pinned[pinned.index(DIVIDER):] if DIVIDER in pinned else []
+    for uri in after:
+        call("Remove", uri)
+    for uri in uris + after:
+        call("Add", uri)
+
+
 def update():
     desktop = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP) or f"{HOME}/Desktop"
     if os.path.realpath(desktop) == os.path.realpath(HOME):
@@ -148,8 +180,10 @@ def update():
         # An update can rename an app's file. That isn't a new app.
         renamed = {name for key, name in known.items() if key not in current and key not in made}
         new = [key for key in new if current[key][1] not in renamed]
+        first_time = False
     except (OSError, ValueError, KeyError):
         made = {}
+        first_time = True       # only the desktop catches up on apps from before
         new = [key for key in added_since_install() if key in current]
         if len(new) > 12:       # the log covers building the OS, so it says nothing about the user
             new = []
@@ -164,8 +198,11 @@ def update():
         elif checksum(current[key][0]) != total:
             made[key] = put(current[key][0], target)
 
+    ours = from_the_os() if new else set()
+    if new and not first_time and not os.path.exists(NOT_IN_DOCK):
+        add_to_dock([current[key][0] for key in new if key not in ours])
+
     if not os.path.exists(TURNED_OFF):
-        ours = from_the_os()
         for key in new:
             if key in ours:
                 continue

@@ -1,0 +1,59 @@
+#!/usr/bin/python3
+"""Sections in the Zack OS dock:   your apps  |  Terminal and coding apps
+
+  dock-sections setup   once per account, before the dock starts: takes Control
+                        Panel off the dock (it's in the Zack OS menu, Spotlight and
+                        Super+comma) and puts the divider before Terminal
+
+Run by the dock's watchdog (/usr/libexec/mydistro/dock). New accounts get the
+sections from /etc/X11/Xsession.d/62mydistro-look instead. The divider is a dock
+item that does nothing (/usr/share/mydistro/dock/divider.desktop): drag it to move
+it, or drag it off the dock to remove it. Apps that are open but not pinned show
+after the last pinned item (the dock always puts them at the end).
+"""
+import os
+import subprocess
+import sys
+
+CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+LAUNCHERS = os.path.join(CONF, "plank", "dock1", "launchers")
+MARK = os.path.join(CONF, "mydistro", "dock-sections-v1")
+DOCK = "net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/"
+FIRST = "divider.dockitem"
+CODING = ["xfce4-terminal.dockitem", "code.dockitem", "codium.dockitem", "com.visualstudio.code.dockitem"]
+
+
+def divider_file():
+    with open(os.path.join(LAUNCHERS, FIRST), "w") as file:
+        file.write("[PlankDockItemPreferences]\nLauncher=file:///usr/share/mydistro/dock/divider.desktop\n")
+
+
+def setup():
+    if os.path.exists(MARK) or not os.path.isdir(LAUNCHERS):
+        return
+    out = subprocess.run(["gsettings", "get", DOCK, "dock-items"], capture_output=True, text=True).stdout
+    items = [i.strip(" '\"") for i in out.strip().strip("@as").strip().strip("[]").split(",") if i.strip(" '\"")]
+    if not items:                                  # no list yet: the dock reads its folder
+        items = sorted(os.listdir(LAUNCHERS))
+    for gone in ("mydistro-control-panel.dockitem",):
+        if gone in items:
+            items.remove(gone)
+        try:
+            os.remove(os.path.join(LAUNCHERS, gone))
+        except FileNotFoundError:
+            pass
+    if FIRST not in items:
+        coding = [i for i, name in enumerate(items) if name in CODING]
+        items.insert(coding[0] if coding else len(items), FIRST)
+        divider_file()
+    value = "[" + ", ".join(f"'{i}'" for i in items) + "]"
+    if subprocess.run(["gsettings", "set", DOCK, "dock-items", value], capture_output=True).returncode == 0:
+        os.makedirs(os.path.dirname(MARK), exist_ok=True)
+        open(MARK, "w").close()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["setup"]:
+        setup()
+    else:
+        print(__doc__)

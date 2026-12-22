@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Shut Down…
+Exec=/usr/libexec/mydistro/power shut-down
+Icon=system-shutdown
+Categories=X-ZackOS;
+NoDisplay=false

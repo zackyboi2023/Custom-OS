@@ -30,27 +30,17 @@
     </property>
   </property>
   <property name="plugins" type="empty">
-    <property name="plugin-1" type="string" value="whiskermenu">
+    <!-- The Zack OS menu: a short dropdown like a Mac's (/usr/share/mydistro/start-menu.menu).
+         Apps are in the dock and Spotlight (Super+Space). -->
+    <property name="plugin-1" type="string" value="applicationsmenu">
       <property name="button-icon" type="string" value="/usr/share/pixmaps/mydistro.png"/>
       <property name="show-button-title" type="bool" value="true"/>
       <property name="button-title" type="string" value="Zack OS"/>
-      <property name="show-button-icon" type="bool" value="true"/>
-      <property name="position-search-alternate" type="bool" value="true"/>
-      <property name="position-commands-alternate" type="bool" value="true"/>
-      <property name="launcher-show-description" type="bool" value="false"/>
-      <property name="command-settings" type="string" value="mydistro-control-panel"/>
-      <property name="view-mode" type="int" value="1"/>
-      <property name="menu-width" type="int" value="480"/>
-      <property name="menu-height" type="int" value="560"/>
-      <property name="favorites" type="array">
-        <value type="string" value="firefox-esr.desktop"/>
-        <value type="string" value="thunar.desktop"/>
-        <value type="string" value="org.gnome.Software.desktop"/>
-        <value type="string" value="libreoffice-writer.desktop"/>
-        <value type="string" value="org.xfce.mousepad.desktop"/>
-        <value type="string" value="xfce4-terminal.desktop"/>
-        <value type="string" value="mydistro-control-panel.desktop"/>
-      </property>
+      <property name="custom-menu" type="bool" value="true"/>
+      <property name="custom-menu-file" type="string" value="/usr/share/mydistro/start-menu.menu"/>
+      <property name="show-menu-icons" type="bool" value="false"/>
+      <property name="show-generic-names" type="bool" value="false"/>
+      <property name="show-tooltips" type="bool" value="false"/>
     </property>
     <property name="plugin-2" type="string" value="separator">
       <property name="style" type="uint" value="0"/>

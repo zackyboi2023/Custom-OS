@@ -65,6 +65,12 @@ if command -v dconf >/dev/null; then
     dconf update || true
 fi
 
+# Flathub apps: let them read the Mac look for newer apps (~/.config/gtk-4.0/gtk.css)
+# so they get the red / yellow / green window buttons and the Zack OS blue too
+if command -v flatpak >/dev/null 2>&1; then
+    flatpak override --system --filesystem=xdg-config/gtk-4.0:ro >/dev/null 2>&1 || true
+fi
+
 # The installer writes a fixed login screen into /etc/lightdm/lightdm.conf, and
 # LightDM reads that file last, so it would always beat the Zack OS login screen.
 # Set aside once (see the script). New installs from the ISO do this on their first

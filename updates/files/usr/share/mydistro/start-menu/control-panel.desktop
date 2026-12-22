@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Control Panel…
+Exec=mydistro-control-panel
+Icon=preferences-system
+Categories=X-ZackOS;
+NoDisplay=false

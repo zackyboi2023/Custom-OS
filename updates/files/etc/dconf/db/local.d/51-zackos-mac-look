@@ -1,0 +1,10 @@
+# The Mac look for GNOME-style apps (App Store, Calendar, and apps from Flathub):
+# window buttons on the left, the Zack OS blue and the Inter font.
+[org/gnome/desktop/wm/preferences]
+button-layout='close,minimize,maximize:'
+titlebar-font='Inter Semi-Bold 10'
+
+[org/gnome/desktop/interface]
+accent-color='blue'
+font-name='Inter 10'
+document-font-name='Inter 10'

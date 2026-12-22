@@ -23,11 +23,13 @@ LOOK_VERSION = 5
 RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "zackos-widgets")   # old conky cards
 
 MODES = {
-    "light": dict(gtk="ZackOS-Light", wm="Arc", icons="Papirus", scheme="default",
+    # gtk: apps' look; wm: window title bars (Mac-style, /usr/share/themes/ZackOS-*/xfwm4);
+    # plain: Arc, used if the Zack OS theme can't load
+    "light": dict(gtk="ZackOS-Light", wm="ZackOS-Light", plain="Arc", icons="Papirus", scheme="default",
                   wallpaper="/usr/share/backgrounds/mydistro/zackos-light.jpg",
                   bar=(1, 1, 1, 0.45), dock="ZackOS-Light",
                   bar_text="#0F1F3D", bar_hover="rgba(15, 31, 61, 0.10)", notify="ZackOS-Light"),
-    "dark": dict(gtk="ZackOS-Dark", wm="Arc-Dark", icons="Papirus-Dark", scheme="prefer-dark",
+    "dark": dict(gtk="ZackOS-Dark", wm="ZackOS-Dark", plain="Arc-Dark", icons="Papirus-Dark", scheme="prefer-dark",
                  wallpaper="/usr/share/backgrounds/mydistro/zackos-dark.jpg",
                  bar=(0.04, 0.05, 0.14, 0.62), dock="ZackOS-Dark",
                  bar_text="#F4F7FF", bar_hover="rgba(255, 255, 255, 0.12)", notify="ZackOS-Dark"),
@@ -112,7 +114,57 @@ def gtk_theme(look):
     installs. Without it apps would look unstyled, so fall back to plain Arc."""
     if os.path.exists(f"/usr/share/themes/{look['gtk']}/gtk-3.0/gtk.gresource"):
         return look["gtk"]
-    return look["wm"]
+    return look["plain"]
+
+
+def wm_theme(look):
+    if os.path.exists(f"/usr/share/themes/{look['wm']}/xfwm4/themerc"):
+        return look["wm"]
+    return look["plain"]
+
+
+GTK4_CSS = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gtk-4.0", "gtk.css")
+GTK4_START, GTK4_END = "/* Zack OS Mac look: start */", "/* Zack OS Mac look: end */"
+
+
+def gtk4_look(look):
+    """Newer apps (GTK 4, like App Store and Calendar) read their own style file: red /
+    yellow / green window buttons and the Zack OS blue. Kept between two markers so
+    anything else in the file stays. Flathub apps can read it too (see postinst)."""
+    idle = "#4A4D5E" if look["scheme"] == "prefer-dark" else "#CDCFD6"
+    block = f"""{GTK4_START}
+:root {{ --accent-bg-color: #2F7BFF; --accent-color: #2F7BFF; }}
+@define-color accent_bg_color #2F7BFF;
+@define-color accent_color #2F7BFF;
+windowcontrols > button {{ min-width: 18px; min-height: 18px; padding: 0; margin: 0 1px; }}
+windowcontrols > button, windowcontrols > button:hover, windowcontrols > button:active {{
+    background: none; box-shadow: none;
+}}
+windowcontrols > button > image {{
+    min-width: 14px; min-height: 14px; padding: 0; border-radius: 50%; box-shadow: none;
+    background-image: none; color: transparent; -gtk-icon-size: 9px;
+    border: 1px solid rgba(0, 0, 0, 0.10);
+}}
+windowcontrols > button.close > image {{ background-color: #FF5F57; }}
+windowcontrols > button.minimize > image {{ background-color: #FEBC2E; }}
+windowcontrols > button.maximize > image {{ background-color: #28C840; }}
+windowcontrols:hover > button > image {{ color: rgba(0, 0, 0, 0.55); }}
+windowcontrols > button:backdrop > image {{ background-color: {idle}; border-color: transparent; }}
+{GTK4_END}
+"""
+    try:
+        with open(GTK4_CSS) as file:
+            old = file.read()
+    except OSError:
+        old = ""
+    if GTK4_START in old and GTK4_END in old:
+        new = old[:old.index(GTK4_START)] + block + old[old.index(GTK4_END) + len(GTK4_END):].lstrip("\n")
+    else:
+        new = old + ("\n" if old and not old.endswith("\n") else "") + block
+    if new != old:
+        os.makedirs(os.path.dirname(GTK4_CSS), exist_ok=True)
+        with open(GTK4_CSS, "w") as file:
+            file.write(new)
 
 
 def apply(mode, restart=True):
@@ -123,7 +175,8 @@ def apply(mode, restart=True):
     gtk = gtk_theme(look)
     xfconf("xsettings", "/Net/ThemeName", "string", gtk)
     xfconf("xsettings", "/Net/IconThemeName", "string", look["icons"])
-    xfconf("xfwm4", "/general/theme", "string", look["wm"])
+    xfconf("xfwm4", "/general/theme", "string", wm_theme(look))
+    gtk4_look(look)
     for key, value in (("color-scheme", look["scheme"]), ("gtk-theme", gtk), ("icon-theme", look["icons"])):
         subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value], capture_output=True)
     # The wallpaper of every screen the desktop knows about
@@ -173,6 +226,8 @@ def start_widgets():
 
 
 def sign_in():
+    # The screen resolution picked in Control Panel > Display
+    subprocess.run(["/usr/libexec/mydistro/display", "apply"], capture_output=True)
     try:
         have = int(read("look-version", "1"))
     except ValueError:
@@ -191,9 +246,12 @@ def sign_in():
     look = MODES.get(read("appearance", "light"), MODES["light"])
     login_wallpaper(look["wallpaper"])
     xfconf("xfce4-notifyd", "/theme", "string", look["notify"])    # Zack OS notification cards
-    # Zack OS menus and hover labels (moves anyone still on plain Arc across)
+    # Zack OS menus and hover labels, and the Mac look for every app (moves anyone
+    # still on plain Arc across)
     gtk = gtk_theme(look)
     xfconf("xsettings", "/Net/ThemeName", "string", gtk)
+    xfconf("xfwm4", "/general/theme", "string", wm_theme(look))
+    gtk4_look(look)
     subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtk], capture_output=True)
     time.sleep(2)       # let the desktop draw first
     start_widgets()

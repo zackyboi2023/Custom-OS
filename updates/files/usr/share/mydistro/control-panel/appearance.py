@@ -53,8 +53,10 @@ def appearance_card():
 
     widgets = Gtk.Switch(active=not os.path.exists(os.path.join(CONF, "no-widgets")), valign=Gtk.Align.CENTER)
     widgets.connect("notify::active", lambda s, _: subprocess.Popen([TOOL, "widgets", "on" if s.get_active() else "off"]))
-    box.pack_start(row(words("Desktop widgets", "Weather, clock, music, calendar and a welcome on the desktop."),
-                       widgets), False, False, 0)
+    choose = Gtk.Button(label="Choose widgets…", valign=Gtk.Align.CENTER)
+    choose.connect("clicked", lambda b: b.get_toplevel().open("widgets"))
+    box.pack_start(row(words("Desktop widgets", "Glass cards on the desktop: up to 7, from weather to news."),
+                       choose, widgets), False, False, 0)
 
     place = Gtk.Entry(text=read_place(), placeholder_text="Found from your internet connection",
                       width_chars=26, valign=Gtk.Align.CENTER)

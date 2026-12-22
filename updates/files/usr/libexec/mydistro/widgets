@@ -8,6 +8,11 @@
   Calendar  the next bank holidays and this month
   Welcome   "Welcome, <your name>" and "Have a good day!" in a different
             language each time you sign in (the list is GREETINGS below)
+  Battery, System, World clocks, Zack OS status, Quick controls, Photos and News
+            (see each one's description below)
+
+Which widgets show, and in what order (at most 7), is chosen in Control Panel >
+Widgets and kept in ~/.config/mydistro/widgets.json; KINDS below lists them all.
 
 Started at sign-in by /usr/libexec/mydistro/appearance, which also restarts it
 when you switch between light and dark. Control Panel > Personalisation turns
@@ -39,6 +44,10 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
+import sys  # noqa: E402
+sys.path.insert(0, "/usr/share/mydistro")
+import widget_layout as layout  # noqa: E402  (where the widgets go: shared with Control Panel)
+
 GLib.set_prgname("zackos-widgets")
 Gdk.set_program_class("Zackos-widgets")     # picom gives this class frosted glass
 
@@ -49,6 +58,7 @@ FONT = "Noto Sans"
 RADIUS = 22                 # card corners; keep in step with picom.conf
 WIDTH = 360                 # the column of cards
 GAP = 12
+SMALLEST = 0.55             # how far the cards shrink to fit a short screen before one is left off
 
 # Colours are (red, green, blue, opacity), each 0 to 1
 THEMES = {
@@ -246,7 +256,12 @@ def kind_of(code):
 class Card(Gtk.Window):
     def __init__(self, width, height):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        # width and height are the card's own size, which paint() draws in. On screen
+        # it's that times self.zoom: smaller to fit short screens, bigger with
+        # Control Panel > Display > Scale.
         self.width, self.height = width, height
+        self.zoom = 1.0
+        self.offset_y = 0
         self.set_title("Zack OS widget")
         self.set_decorated(False)
         self.set_resizable(False)
@@ -272,12 +287,23 @@ class Card(Gtk.Window):
         self.hand = False
         self.clicks, self.scrolls = [], []
 
+    def set_zoom(self, zoom):
+        if abs(zoom - self.zoom) < 0.005:
+            return
+        self.zoom = zoom
+        w, h = round(self.width * zoom), round(self.height * zoom)
+        self.set_size_request(w, h)
+        self.resize(w, h)
+        self.queue_draw()
+
     def on_draw(self, _widget, cr):
         cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
-        rounded(cr, 0.5, 0.5, self.width - 1, self.height - 1, RADIUS)
+        cr.scale(self.zoom, self.zoom)
+        # Corners stay RADIUS on screen at any zoom, to match picom's rounding
+        rounded(cr, 0.5, 0.5, self.width - 1, self.height - 1, RADIUS / self.zoom)
         cr.set_source_rgba(*THEME["fill"])
         cr.fill_preserve()
         edge = cairo.LinearGradient(0, 0, self.width, self.height)
@@ -288,6 +314,7 @@ class Card(Gtk.Window):
         cr.set_line_width(1)
         cr.stroke()
         self.clicks, self.scrolls = [], []
+        cr.translate(0, self.offset_y)
         self.paint(cr)
         return True
 
@@ -307,13 +334,19 @@ class Card(Gtk.Window):
             cursor = Gdk.Cursor.new_from_name(self.get_display(), "pointer") if hand else None
             self.get_window().set_cursor(cursor)
 
+    def at(self, event):
+        """Where the pointer is, in the card's own size (undoing the zoom)."""
+        return event.x / self.zoom, event.y / self.zoom - self.offset_y
+
     def on_move(self, _widget, event):
-        self.set_hand(any(x <= event.x <= x + w and y <= event.y <= y + h for x, y, w, h, _ in self.clicks))
+        ex, ey = self.at(event)
+        self.set_hand(any(x <= ex <= x + w and y <= ey <= y + h for x, y, w, h, _ in self.clicks))
         return False
 
     def on_click(self, _widget, event):
+        ex, ey = self.at(event)
         for x, y, w, h, action in self.clicks:
-            if event.button == 1 and x <= event.x <= x + w and y <= event.y <= y + h:
+            if event.button == 1 and x <= ex <= x + w and y <= ey <= y + h:
                 action()
                 self.queue_draw()
                 return True
@@ -324,8 +357,9 @@ class Card(Gtk.Window):
             event.direction == Gdk.ScrollDirection.SMOOTH and event.get_scroll_deltas()[2] < 0)
         if event.direction == Gdk.ScrollDirection.SMOOTH and event.get_scroll_deltas()[2] == 0:
             return False
+        ex, ey = self.at(event)
         for x, y, w, h, action in self.scrolls:
-            if x <= event.x <= x + w and y <= event.y <= y + h:
+            if x <= ex <= x + w and y <= ey <= y + h:
                 action(1 if up else -1)
                 self.queue_draw()
                 return True
@@ -334,7 +368,8 @@ class Card(Gtk.Window):
 
 class Weather(Card):
     def __init__(self):
-        super().__init__(WIDTH, 160)
+        super().__init__(*layout.pixels("medium"))
+        self.offset_y = 5               # centres what was drawn for a shorter card
         self.set_tooltip_text("Open the forecast on BBC Weather")
         self.data = None
         self.load_cache()
@@ -469,7 +504,7 @@ class Weather(Card):
 
 class Clock(Card):
     def __init__(self):
-        super().__init__((WIDTH - 16) // 2, 150)
+        super().__init__(*layout.pixels("small"))
         GLib.timeout_add(1000, self.tick)
 
     def tick(self):
@@ -623,7 +658,7 @@ def open_calendar(date=None):
 
 class Calendar(Card):
     def __init__(self):
-        super().__init__(WIDTH, 170)
+        super().__init__(*layout.pixels("medium"))
         self.day = datetime.date.today()
         self.events, self.stamp = [], None
         self.load_events()
@@ -704,7 +739,8 @@ class Music(Card):
     ART = 56
 
     def __init__(self):
-        super().__init__((WIDTH - 16) // 2, 150)
+        super().__init__(*layout.pixels("small"))
+        self.offset_y = 10               # centres what was drawn for a shorter card
         self.now = {}
         self.art_url, self.art = None, None
         threading.Thread(target=self.watch, daemon=True).start()
@@ -951,7 +987,8 @@ def first_name():
 
 class Greeting(Card):
     def __init__(self):
-        super().__init__(WIDTH, 130)
+        super().__init__(*layout.pixels("medium"))
+        self.offset_y = 20               # centres what was drawn for a shorter card
         self.name = first_name()
         self.language, self.words = todays_greeting()
 
@@ -962,35 +999,644 @@ class Greeting(Card):
              width=self.width - 44)
 
 
-class Widgets:
+# --- More widgets (0.5.1): picked in Control Panel > Widgets ---
+
+def ring(cr, cx, cy, r, fraction, colour, width=6):
+    """A track with a coloured arc over it, starting at the top."""
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_width(width)
+    cr.set_source_rgba(*THEME["track"])
+    cr.new_path()                                 # don't join on to whatever was drawn last
+    cr.arc(cx, cy, r, 0, 2 * math.pi)
+    cr.stroke()
+    fraction = max(0.0, min(1.0, fraction))
+    if fraction > 0.005:
+        cr.set_source_rgba(*colour)
+        cr.new_path()
+        cr.arc(cx, cy, r, -math.pi / 2, -math.pi / 2 + 2 * math.pi * fraction)
+        cr.stroke()
+
+
+def run(*command, timeout=4):
+    """A command's output, or "" (never blocks the widgets for long)."""
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def in_background(work, every, then):
+    """Runs work() now and every N seconds in a thread; then(result) on the main loop."""
+    def loop():
+        while True:
+            try:
+                result = work()
+            except Exception:  # noqa: BLE001 - a widget must never crash the rest
+                result = None
+            GLib.idle_add(then, result)
+            time.sleep(every)
+    threading.Thread(target=loop, daemon=True).start()
+
+
+BLUE = (0.18, 0.48, 1.0, 1)
+GREEN = (0.30, 0.80, 0.45, 1)
+ORANGE = (1.0, 0.62, 0.25, 1)
+RED = (1.0, 0.38, 0.36, 1)
+
+
+class Battery(Card):
+    """Battery level, time left and the power mode. Click: Control Panel > Power."""
     def __init__(self):
-        # Top to bottom; a row is cards side by side
-        self.rows = [[Weather()], [Clock(), Music()], [Calendar()], [Greeting()]]
+        super().__init__(*layout.pixels("small"))
+        self.offset_y = 10               # centres what was drawn for a shorter card
+        self.info, self.mode = None, ""
+        self.profiles = None
+        for name, path in (("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+                           ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles")):
+            try:
+                proxy = Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None,
+                                                       name, path, name, None)
+                if proxy.get_cached_property("ActiveProfile") is not None:
+                    self.profiles = proxy
+                    break
+            except GLib.Error:
+                pass
+        self.tick()
+        GLib.timeout_add_seconds(20, self.tick)
+
+    @staticmethod
+    def battery():
+        import glob
+        for path in sorted(glob.glob("/sys/class/power_supply/*")):
+            if read(f"{path}/type") != "Battery" or read(f"{path}/present", "1") != "1":
+                continue
+            try:
+                level = int(read(f"{path}/capacity", "0"))
+            except ValueError:
+                continue
+            status = read(f"{path}/status")
+            number = lambda *names: next((float(read(f"{path}/{n}")) for n in names  # noqa: E731
+                                          if read(f"{path}/{n}").isdigit()), 0.0)
+            now, rate = number("energy_now", "charge_now"), number("power_now", "current_now")
+            full = number("energy_full", "charge_full")
+            hours = None
+            if rate > 0 and status == "Discharging":
+                hours = now / rate
+            elif rate > 0 and status == "Charging" and full:
+                hours = (full - now) / rate
+            return dict(level=level, status=status, hours=hours)
+        return None
+
+    def tick(self):
+        self.info = self.battery()
+        mode = self.profiles.get_cached_property("ActiveProfile") if self.profiles else None
+        self.mode = {"power-saver": "Battery saver", "balanced": "Balanced",
+                     "performance": "Performance"}.get(mode.unpack() if mode else "", "")
+        self.queue_draw()
+        return True
+
+    def paint(self, cr):
+        self.clickable(0, 0, self.width, self.height, lambda: launch(["mydistro-control-panel", "power"]))
+        info = self.info
+        text(cr, 18, 14, "Battery" if info else "Power", 12, "dim", weight=Pango.Weight.SEMIBOLD)
+        if info:
+            level = info["level"]
+            colour = RED if level <= 15 else ORANGE if level <= 30 else GREEN
+            text(cr, 18, 34, f"{level}%", 34, weight=Pango.Weight.SEMIBOLD)
+            # A battery shape that fills up
+            x, y, w, h = 18, 84, self.width - 46, 18
+            rounded(cr, x, y, w, h, 6)
+            cr.set_source_rgba(*THEME["track"])
+            cr.fill()
+            rounded(cr, x + w + 3, y + 5, 4, h - 10, 2)
+            cr.fill()
+            if level > 0:
+                rounded(cr, x + 2, y + 2, max(6, (w - 4) * level / 100), h - 4, 4)
+                cr.set_source_rgba(*colour)
+                cr.fill()
+            if info["status"] == "Charging":
+                status = "Charging"
+            elif info["status"] in ("Full", "Not charging"):
+                status = "Plugged in"
+            elif info["hours"]:
+                h, m = divmod(round(info["hours"] * 60), 60)
+                status = f"{h} h {m} min left" if h else f"{m} min left"
+            else:
+                status = "On battery"
+        else:
+            text(cr, 18, 34, "Plugged in", 22, weight=Pango.Weight.SEMIBOLD)
+            status = "No battery"
+        text(cr, 18, 110, status, 11, "dim", width=self.width - 36)
+        if self.mode:
+            text(cr, 18, 126, self.mode, 11, "faint" if not info else "dim", width=self.width - 36)
+
+
+class System(Card):
+    """How busy the computer is: processor, memory and disk. Click: Task Manager."""
+    def __init__(self):
+        super().__init__(*layout.pixels("small"))
+        self.offset_y = 10               # centres what was drawn for a shorter card
+        self.cpu = self.memory = self.disk = 0.0
+        self.last = None
+        self.tick()
+        GLib.timeout_add_seconds(3, self.tick)
+
+    def tick(self):
+        try:
+            with open("/proc/stat") as file:
+                numbers = [int(n) for n in file.readline().split()[1:]]
+            idle, total = numbers[3] + numbers[4], sum(numbers)
+            if self.last:
+                spent, waited = total - self.last[1], idle - self.last[0]
+                self.cpu = (1 - waited / spent) if spent else 0
+            self.last = (idle, total)
+            values = {}
+            with open("/proc/meminfo") as file:
+                for line in file:
+                    key, value = line.split(":")
+                    values[key] = int(value.split()[0])
+            self.memory = 1 - values.get("MemAvailable", 0) / max(values.get("MemTotal", 1), 1)
+            disk = os.statvfs("/")
+            self.disk = 1 - disk.f_bavail / max(disk.f_blocks, 1)
+        except (OSError, ValueError, IndexError):
+            pass
+        self.queue_draw()
+        return True
+
+    def paint(self, cr):
+        self.clickable(0, 0, self.width, self.height,
+                       lambda: launch(["xfce4-taskmanager"]) if installed_app("xfce4-taskmanager.desktop")
+                       else launch(["mydistro-control-panel"]))
+        text(cr, 18, 14, "System", 12, "dim", weight=Pango.Weight.SEMIBOLD)
+        step = (self.width - 24) / 3
+        for i, (name, value) in enumerate((("CPU", self.cpu), ("Memory", self.memory), ("Disk", self.disk))):
+            cx = 12 + step * (i + 0.5)
+            colour = RED if value > 0.9 else ORANGE if value > 0.75 else BLUE
+            ring(cr, cx, 72, 19, value, colour, 5)
+            text(cr, cx, 64, f"{round(value * 100)}", 13, weight=Pango.Weight.SEMIBOLD, align="centre")
+            text(cr, cx, 102, name, 10, "dim", align="centre")
+        text(cr, self.width / 2, 124, "per cent in use", 9.5, "faint", align="centre")
+
+
+CITIES = {
+    "London": "Europe/London", "Paris": "Europe/Paris", "Berlin": "Europe/Berlin", "Madrid": "Europe/Madrid",
+    "Rome": "Europe/Rome", "Istanbul": "Europe/Istanbul", "Moscow": "Europe/Moscow", "Dubai": "Asia/Dubai",
+    "Lagos": "Africa/Lagos", "Nairobi": "Africa/Nairobi", "Cairo": "Africa/Cairo",
+    "Johannesburg": "Africa/Johannesburg", "Mumbai": "Asia/Kolkata", "Karachi": "Asia/Karachi",
+    "Dhaka": "Asia/Dhaka", "Bangkok": "Asia/Bangkok", "Singapore": "Asia/Singapore",
+    "Hong Kong": "Asia/Hong_Kong", "Beijing": "Asia/Shanghai", "Seoul": "Asia/Seoul", "Tokyo": "Asia/Tokyo",
+    "Sydney": "Australia/Sydney", "Auckland": "Pacific/Auckland", "New York": "America/New_York",
+    "Toronto": "America/Toronto", "Chicago": "America/Chicago", "Los Angeles": "America/Los_Angeles",
+    "Mexico City": "America/Mexico_City", "São Paulo": "America/Sao_Paulo",
+    "Buenos Aires": "America/Argentina/Buenos_Aires", "Kingston": "America/Jamaica",
+}
+DEFAULT_CITIES = ["London", "New York", "Tokyo"]
+
+
+class WorldClocks(Card):
+    """Three cities' times (chosen in Control Panel > Widgets)."""
+    def __init__(self, cities=None):
+        super().__init__(*layout.pixels("small"))
+        self.offset_y = 10               # centres what was drawn for a shorter card
+        self.cities = [c for c in (cities or DEFAULT_CITIES) if c in CITIES][:3] or DEFAULT_CITIES
+        GLib.timeout_add_seconds(15, self.tick)
+
+    def tick(self):
+        self.queue_draw()
+        return True
+
+    def paint(self, cr):
+        from zoneinfo import ZoneInfo
+        here = datetime.datetime.now().astimezone()
+        text(cr, 18, 14, "World clocks", 12, "dim", weight=Pango.Weight.SEMIBOLD)
+        for i, city in enumerate(self.cities):
+            try:
+                there = datetime.datetime.now(ZoneInfo(CITIES[city]))
+            except Exception:  # noqa: BLE001 - an unknown zone just shows here
+                there = here
+            y = 38 + i * 36
+            text(cr, 18, y, city, 12.5, weight=Pango.Weight.MEDIUM, width=self.width - 90)
+            days = (there.date() - here.date()).days
+            note = "Tomorrow" if days > 0 else "Yesterday" if days < 0 else "Today"
+            text(cr, 18, y + 17, note, 9.5, "faint")
+            text(cr, self.width - 18, y + 2, there.strftime("%H:%M"), 20, weight=Pango.Weight.SEMIBOLD,
+                 align="right")
+
+
+def os_version():
+    for line in read("/usr/lib/os-release").splitlines():
+        if line.startswith("VERSION_ID="):
+            return line.split("=", 1)[1].strip('"')
+    return ""
+
+
+class Status(Card):
+    """Zack OS's version and whether an update is ready. Click: Control Panel > Updates."""
+    def __init__(self):
+        super().__init__(*layout.pixels("small"))
+        self.offset_y = 10               # centres what was drawn for a shorter card
+        self.waiting = None
+        in_background(self.check, 1800, self.checked)
+
+    @staticmethod
+    def check():
+        if os.path.exists("/run/reboot-required"):
+            return "restart"
+        plan = run("apt-get", "-s", "-o", "Debug::NoLocking=1", "upgrade", timeout=60)
+        return sum(1 for line in plan.splitlines() if line.startswith("Inst "))
+
+    def checked(self, result):
+        self.waiting = result
+        self.queue_draw()
+        return False
+
+    def paint(self, cr):
+        self.clickable(0, 0, self.width, self.height, lambda: launch(["mydistro-control-panel", "updates"]))
+        # A round Zack OS badge
+        shade = cairo.LinearGradient(0, 14, 0, 50)
+        shade.add_color_stop_rgba(0, 0.29, 0.66, 1, 1)
+        shade.add_color_stop_rgba(1, 0.11, 0.37, 0.88, 1)
+        cr.new_path()
+        cr.arc(36, 34, 18, 0, 2 * math.pi)
+        cr.set_source(shade)
+        cr.fill()
+        cr.set_source_rgba(1, 1, 1, 1)
+        cr.set_line_width(2.6)
+        cr.new_path()
+        cr.arc(36, 34, 9, 0, 2 * math.pi)
+        cr.stroke()
+        cr.new_path()
+        cr.arc(36, 34, 3.5, 0, 2 * math.pi)
+        cr.stroke()
+        text(cr, 18, 62, "Zack OS", 15, weight=Pango.Weight.SEMIBOLD)
+        text(cr, 18, 82, os_version() or " ", 11, "dim")
+        if self.waiting == "restart":
+            words, colour = "Restart to finish", ORANGE
+        elif isinstance(self.waiting, int) and self.waiting:
+            words, colour = f"{self.waiting} update{'s' if self.waiting != 1 else ''} ready", BLUE
+        elif self.waiting == 0:
+            words, colour = "Up to date", GREEN
+        else:
+            words, colour = "Checking\u2026", None
+        if colour:
+            rounded(cr, 18, 110, self.width - 36, 24, 12)
+            cr.set_source_rgba(*colour[:3], 0.85)
+            cr.fill()
+            text(cr, self.width / 2, 114, words, 11, (1, 1, 1, 1), weight=Pango.Weight.SEMIBOLD,
+                 align="centre", shadow=False)
+        else:
+            text(cr, 18, 114, words, 11, "dim")
+
+
+class QuickControls(Card):
+    """Like Control Centre on a Mac: Wi-Fi, Bluetooth, Dark mode, Do Not Disturb and
+    the volume. Click a button to switch it; click or scroll the volume bar."""
+    def __init__(self):
+        super().__init__(*layout.pixels("medium"))
+        self.offset_y = 10               # centres what was drawn for a shorter card
+        self.state = {}
+        in_background(self.read_state, 4, self.got_state)
+
+    @staticmethod
+    def volume():
+        out = run("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@")
+        if out.startswith("Volume:"):
+            parts = out.split()
+            return float(parts[1]), "MUTED" in out
+        out = run("pactl", "get-sink-volume", "@DEFAULT_SINK@")
+        for word in out.split():
+            if word.endswith("%"):
+                muted = "yes" in run("pactl", "get-sink-mute", "@DEFAULT_SINK@")
+                return int(word[:-1]) / 100, muted
+        return None, False
+
+    def read_state(self):
+        wifi = run("nmcli", "-t", "-f", "WIFI", "radio")
+        blue = run("bluetoothctl", "show", timeout=2)
+        dnd = run("xfconf-query", "-c", "xfce4-notifyd", "-p", "/do-not-disturb")
+        level, muted = self.volume()
+        return dict(wifi=None if not wifi else wifi == "enabled",
+                    bluetooth=None if "Controller" not in blue else "Powered: yes" in blue,
+                    dark=read(f"{CONF}/appearance", "light") == "dark",
+                    dnd=dnd == "true", volume=level, muted=muted)
+
+    def got_state(self, state):
+        if state:
+            self.state = state
+            self.queue_draw()
+        return False
+
+    def switch(self, key):
+        on = not self.state.get(key)
+        commands = {
+            "wifi": ["nmcli", "radio", "wifi", "on" if on else "off"],
+            "bluetooth": ["bluetoothctl", "power", "on" if on else "off"],
+            "dark": ["/usr/libexec/mydistro/appearance", "dark" if on else "light"],
+            "dnd": ["xfconf-query", "-c", "xfce4-notifyd", "-p", "/do-not-disturb", "-n", "-t", "bool",
+                    "-s", "true" if on else "false"],
+        }
+        self.state[key] = on
+        self.queue_draw()
+        launch(commands[key])
+
+    def set_volume(self, level):
+        level = max(0.0, min(1.0, level))
+        self.state["volume"] = level
+        self.queue_draw()
+        if run("wpctl", "--version", timeout=2):
+            launch(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{level:.2f}"])
+        else:
+            launch(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{round(level * 100)}%"])
+
+    def paint(self, cr):
+        buttons = (("wifi", "Wi-Fi", "network-wireless-symbolic"),
+                   ("bluetooth", "Bluetooth", "bluetooth-active-symbolic"),
+                   ("dark", "Dark", "weather-clear-night-symbolic"),
+                   ("dnd", "Do Not Disturb", "notifications-disabled-symbolic"))
+        step = (self.width - 24) / 4
+        theme = Gtk.IconTheme.get_default()
+        for i, (key, name, icon) in enumerate(buttons):
+            cx = 12 + step * (i + 0.5)
+            value = self.state.get(key)
+            cr.new_path()
+            cr.arc(cx, 40, 22, 0, 2 * math.pi)
+            cr.set_source_rgba(*(BLUE if value else THEME["pill"]))
+            cr.fill()
+            try:
+                info = theme.lookup_icon(icon, 20, Gtk.IconLookupFlags.FORCE_SYMBOLIC)
+                pixbuf = info.load_symbolic(Gdk.RGBA(1, 1, 1, 1 if value is not None else 0.4))[0] if info else None
+            except GLib.Error:
+                pixbuf = None
+            if pixbuf:
+                Gdk.cairo_set_source_pixbuf(cr, pixbuf, cx - 10, 30)
+                cr.paint()
+            text(cr, cx, 68, name, 9.5, "dim" if value is not None else "faint", align="centre",
+                 width=step - 4)
+            if value is not None:
+                self.clickable(cx - 26, 14, 52, 70, lambda key=key: self.switch(key))
+        # Volume
+        level = self.state.get("volume")
+        x, y, w = 50, 112, self.width - 74
+        try:
+            info = theme.lookup_icon("audio-volume-muted-symbolic" if self.state.get("muted")
+                                     else "audio-volume-high-symbolic", 18, Gtk.IconLookupFlags.FORCE_SYMBOLIC)
+            pixbuf = info.load_symbolic(Gdk.RGBA(1, 1, 1, 0.9))[0] if info else None
+        except GLib.Error:
+            pixbuf = None
+        if pixbuf:
+            Gdk.cairo_set_source_pixbuf(cr, pixbuf, 22, y - 2)
+            cr.paint()
+        rounded(cr, x, y + 2, w, 10, 5)
+        cr.set_source_rgba(*THEME["track"])
+        cr.fill()
+        if level is not None:
+            rounded(cr, x, y + 2, max(10, w * min(level, 1.0)), 10, 5)
+            cr.set_source_rgba(*THEME["text"])
+            cr.fill()
+            self.clickable(x - 6, y - 8, w + 12, 30,
+                           lambda: self.set_volume((self.pointer_x - x) / w))
+            self.scrollable(0, y - 14, self.width, 40,
+                            lambda step: self.set_volume((self.state.get("volume") or 0) + 0.05 * step))
+
+    def on_click(self, widget, event):
+        self.pointer_x = event.x / self.zoom
+        return super().on_click(widget, event)
+
+
+NEWS_FEED = "https://feeds.bbci.co.uk/news/rss.xml"
+
+
+class News(Card):
+    """The top BBC News stories. Click one to read it."""
+    def __init__(self):
+        super().__init__(*layout.pixels("large"))
+        self.stories, self.failed = [], False
+        in_background(self.fetch, 1200, self.fetched)
+
+    @staticmethod
+    def fetch():
+        import xml.etree.ElementTree as ET
+        request = urllib.request.Request(NEWS_FEED, headers={"User-Agent": "Zack OS widgets"})
+        with urllib.request.urlopen(request, timeout=15) as reply:
+            root = ET.fromstring(reply.read())
+        stories = []
+        for item in root.iter("item"):
+            title, link = item.findtext("title", "").strip(), item.findtext("link", "").strip()
+            if title and link.startswith("http"):
+                stories.append((title, link))
+        return stories[:8]
+
+    def fetched(self, stories):
+        if stories:
+            self.stories, self.failed = stories, False
+        elif not self.stories:
+            self.failed = True
+        self.queue_draw()
+        return False
+
+    def paint(self, cr):
+        text(cr, 20, 16, "News", 12, "dim", weight=Pango.Weight.SEMIBOLD)
+        text(cr, self.width - 20, 16, "BBC", 12, "faint", weight=Pango.Weight.BOLD, align="right")
+        self.clickable(self.width - 60, 10, 50, 24, lambda: open_web("https://www.bbc.co.uk/news"))
+        if not self.stories:
+            text(cr, 20, 44, "Can't reach the news right now." if self.failed else "Loading the news\u2026",
+                 13, "dim")
+            return
+        for i, (title, link) in enumerate(self.stories[:max(1, int((self.height - 50) // 40))]):
+            y = 42 + i * 40
+            if i:
+                cr.set_source_rgba(*THEME["faint"][:3], 0.35)
+                cr.rectangle(20, y - 6, self.width - 40, 1)
+                cr.fill()
+            text(cr, 20, y, title, 13, weight=Pango.Weight.MEDIUM, width=self.width - 40)
+            self.clickable(14, y - 6, self.width - 28, 38, lambda link=link: open_web(link))
+
+
+class Photos(Card):
+    """A slow slideshow of the pictures in your Pictures folder. Click to open one."""
+    def __init__(self):
+        super().__init__(*layout.pixels("large"))
+        self.files, self.index, self.picture, self.path = [], 0, None, None
+        in_background(self.find, 300, self.found)
+        GLib.timeout_add_seconds(12, self.next)
+
+    @staticmethod
+    def find():
+        folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or f"{HOME}/Pictures"
+        found = []
+        for root, dirs, files in os.walk(folder):
+            dirs[:] = [d for d in dirs if not d.startswith(".")][:20]
+            for name in files:
+                if name.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+                    found.append(os.path.join(root, name))
+            if len(found) > 500:
+                break
+        random.shuffle(found)
+        return found
+
+    def found(self, files):
+        if files is not None:
+            first = not self.files
+            self.files = files
+            if first and files:
+                self.next()
+        return False
+
+    def next(self):
+        if not self.files:
+            self.picture = None
+            self.queue_draw()
+            return True
+        self.index = (self.index + 1) % len(self.files)
+        path = self.files[self.index]
+
+        def load():
+            try:
+                return path, GdkPixbuf.Pixbuf.new_from_file_at_scale(path, self.width * 2, -1, True)
+            except GLib.Error:
+                return path, None
+
+        def show(result):
+            self.path, self.picture = result
+            self.queue_draw()
+            return False
+        threading.Thread(target=lambda: GLib.idle_add(show, load()), daemon=True).start()
+        return True
+
+    def paint(self, cr):
+        if not self.picture:
+            text(cr, 20, 16, "Photos", 12, "dim", weight=Pango.Weight.SEMIBOLD)
+            text(cr, self.width / 2, self.height / 2 - 18, "Add photos to your Pictures folder", 13, "dim",
+                 align="centre")
+            text(cr, self.width / 2, self.height / 2 + 4, "and they'll show here.", 11.5, "faint", align="centre")
+            folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or f"{HOME}/Pictures"
+            self.clickable(0, 0, self.width, self.height, lambda: launch(["xdg-open", folder]))
+            return
+        picture = self.picture
+        # Fill the card, cropping the middle of the photo
+        scale = max(self.width / picture.get_width(), self.height / picture.get_height())
+        cr.save()
+        rounded(cr, 1, 1, self.width - 2, self.height - 2, RADIUS / self.zoom)
+        cr.clip()
+        cr.translate((self.width - picture.get_width() * scale) / 2, (self.height - picture.get_height() * scale) / 2)
+        cr.scale(scale, scale)
+        Gdk.cairo_set_source_pixbuf(cr, picture, 0, 0)
+        cr.paint()
+        cr.restore()
+        shade = cairo.LinearGradient(0, self.height - 60, 0, self.height)
+        shade.add_color_stop_rgba(0, 0, 0, 0, 0)
+        shade.add_color_stop_rgba(1, 0, 0, 0, 0.45)
+        cr.save()
+        rounded(cr, 1, 1, self.width - 2, self.height - 2, RADIUS / self.zoom)
+        cr.clip()
+        cr.rectangle(0, self.height - 60, self.width, 60)
+        cr.set_source(shade)
+        cr.fill()
+        cr.restore()
+        name = os.path.splitext(os.path.basename(self.path or ""))[0]
+        text(cr, 18, self.height - 30, name, 11.5, (1, 1, 1, 0.95), width=self.width - 36)
+        self.clickable(0, 0, self.width, self.height, lambda: launch(["xdg-open", self.path]))
+
+
+# Every widget: key -> (class, size, name). The size decides how it's laid out:
+# small ones go two to a row; medium and large ones take a row each.
+KINDS = {
+    "clock": (Clock, "small", "Clock"),
+    "music": (Music, "small", "Music"),
+    "battery": (Battery, "small", "Battery"),
+    "system": (System, "small", "System"),
+    "world-clocks": (WorldClocks, "small", "World clocks"),
+    "status": (Status, "small", "Zack OS status"),
+    "weather": (Weather, "medium", "Weather"),
+    "calendar": (Calendar, "medium", "Calendar"),
+    "welcome": (Greeting, "medium", "Welcome"),
+    "quick-controls": (QuickControls, "medium", "Quick controls"),
+    "photos": (Photos, "large", "Photos"),
+    "news": (News, "large", "News"),
+}
+MOST = 7                    # widgets on the desktop at once
+DEFAULT_ORDER = ["weather", "clock", "music", "calendar", "welcome"]
+CHOICES = f"{CONF}/widgets.json"
+
+
+def chosen():
+    """The widgets picked in Control Panel > Widgets, in order (at most MOST)."""
+    try:
+        with open(CHOICES) as file:
+            data = json.load(file)
+    except (OSError, ValueError):
+        data = {}
+    order = [key for key in data.get("order", DEFAULT_ORDER) if key in KINDS]
+    seen = []
+    for key in order:
+        if key not in seen:
+            seen.append(key)
+    return seen[:MOST], data
+
+
+class Widgets:
+    """Puts the chosen widgets on the desktop, in their numbered order (Control Panel >
+    Widgets), so they never overlap: two small ones share a row, medium and large ones
+    get a row each, top to bottom; if they don't fit, a second column starts. They
+    shrink to fit (down to SMALLEST) and grow with the display scale. Changes in
+    Control Panel show straight away."""
+    def __init__(self):
+        self.cards = {}
+        self.order = []
         screen = Gdk.Screen.get_default()
         screen.connect("monitors-changed", lambda *_: self.place())
         screen.connect("size-changed", lambda *_: self.place())
+        # Control Panel > Display > Scale changes the text size (DPI): follow it
+        Gtk.Settings.get_default().connect("notify::gtk-xft-dpi", lambda *_: self.place())
+        os.makedirs(CONF, exist_ok=True)
+        self.monitor = Gio.File.new_for_path(CHOICES).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.monitor.connect("changed", lambda *_: GLib.timeout_add(300, self.load))
+        self.pending = False
+        self.load()
+
+    def load(self):
+        order, data = chosen()
+        for key in [k for k in self.cards if k not in order or (k == "world-clocks" and
+                                                                 self.cards[k].cities != self.cities(data))]:
+            self.cards.pop(key).destroy()
+        for key in order:
+            if key not in self.cards:
+                kind = KINDS[key][0]
+                self.cards[key] = kind(self.cities(data)) if kind is WorldClocks else kind()
+        self.order = order
         self.place()
+        return False
+
+    @staticmethod
+    def cities(data):
+        return [c for c in data.get("cities", DEFAULT_CITIES) if c in CITIES][:3] or DEFAULT_CITIES
+
+    @staticmethod
+    def scale():
+        """Control Panel > Display > Scale (1.0 = 100%), read from the text size."""
+        dpi = Gtk.Settings.get_default().get_property("gtk-xft-dpi")
+        return max(1.0, min(2.0, dpi / 1024 / 96)) if dpi and dpi > 0 else 1.0
 
     def place(self):
+        """Lays the widgets out with /usr/share/mydistro/widget_layout.py (the same
+        rules Control Panel's preview uses): a grid two cells wide, small 1x1, medium
+        2x1, large 2x2, in numbered order, never overlapping. Any that can't fit on
+        this screen are hidden, never squeezed."""
+        if not self.cards:
+            return
         display = Gdk.Display.get_default()
         monitor = display.get_primary_monitor() or display.get_monitor(0)
-        area = monitor.get_workarea()
-        x0, y = area.x + 20, area.y + 16
-        bottom = area.y + area.height - 12
-        for row in self.rows:
-            height = max(card.height for card in row)
-            fits = y + height <= bottom          # small screens: leave off what doesn't fit
-            x = x0
-            for card in row:
-                if fits:
-                    card.move(x, y)
-                    card.show_all()
-                else:
-                    card.hide()
-                x += card.width + 16
-            if fits:
-                y += height + GAP
-        return False
+        a = monitor.get_workarea()
+        order = [key for key in self.order if key in self.cards]
+        zoom, _box, spots, _grid = layout.arrange(order, (a.x, a.y, a.width, a.height), self.scale())
+        for key in order:
+            card, spot = self.cards[key], spots.get(key)
+            if spot is None:
+                card.hide()
+                continue
+            card.set_zoom(zoom)
+            card.move(spot[0], spot[1])
+            card.show_all()
 
 
 if __name__ == "__main__":

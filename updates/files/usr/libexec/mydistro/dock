@@ -1,11 +1,16 @@
 #!/bin/sh
 # The dock (Plank). If it crashes it comes straight back; quitting it on purpose
 # (from its menu) stops it. Five crashes in quick succession and it stays off.
+# Control Panel > Display restarts it on purpose after a new resolution.
 crashes=0
+# Sections: your apps | coding apps (see /usr/libexec/mydistro/dock-sections)
+/usr/libexec/mydistro/dock-sections setup 2>/dev/null
 while :; do
     started=$(date +%s)
     plank && exit 0
-    if [ $(( $(date +%s) - started )) -lt 30 ]; then crashes=$((crashes + 1)); else crashes=0; fi
+    note="${XDG_RUNTIME_DIR:-/tmp}/zackos-dock-restart"     # restarted on purpose (a new resolution)
+    if [ -e "$note" ]; then rm -f "$note"; crashes=0
+    elif [ $(( $(date +%s) - started )) -lt 30 ]; then crashes=$((crashes + 1)); else crashes=0; fi
     [ "$crashes" -ge 5 ] && exit 1
     sleep 2
 done

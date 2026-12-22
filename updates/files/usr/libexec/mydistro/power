@@ -1,0 +1,25 @@
+#!/usr/bin/python3
+"""Restart… and Shut Down… from the Zack OS menu: asks first, like a Mac.
+   power restart | power shut-down"""
+import subprocess, sys
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+
+WHAT = {
+    "restart": ("Are you sure you want to restart now?", "Restart", "--reboot", "system-reboot"),
+    "shut-down": ("Are you sure you want to shut down now?", "Shut Down", "--halt", "system-shutdown"),
+}
+question, button, flag, icon = WHAT.get(sys.argv[1] if len(sys.argv) > 1 else "", WHAT["shut-down"])
+dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE, text=question)
+dialog.format_secondary_text("Open apps will close, so save your work first.")
+dialog.set_title(button)
+dialog.set_icon_name(icon)
+dialog.set_position(Gtk.WindowPosition.CENTER)
+dialog.set_keep_above(True)
+dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+dialog.add_button(button, Gtk.ResponseType.OK).get_style_context().add_class("suggested-action")
+dialog.set_default_response(Gtk.ResponseType.OK)
+if dialog.run() == Gtk.ResponseType.OK:
+    dialog.destroy()
+    subprocess.run(["xfce4-session-logout", flag])
