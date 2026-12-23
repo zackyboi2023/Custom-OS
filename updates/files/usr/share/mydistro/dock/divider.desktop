@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-# The divider in the Zack OS dock, between your apps and the coding ones (not an app)
+# The divider in the Zack OS dock, between your apps and the Bin (not an app)
 Name= 
 Exec=true
 Icon=/usr/share/mydistro/dock/divider.svg

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Zack OS Control Center: two switches, one off and one on. A symbolic icon, so it
+       takes the top bar's text colour in Light and Dark. -->
+  <path fill="#bebebe" fill-rule="evenodd" d="M4.0 1.5h8.0a3.0 3.0 0 0 1 0 6h-8.0a3.0 3.0 0 0 1 0 -6zM4.0 2.8h8.0a1.7 1.7 0 0 1 0 3.4h-8.0a1.7 1.7 0 0 1 0 -3.4z"/>
+  <path fill="#bebebe" d="M2.6 4.5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0 -3.8 0z"/>
+  <path fill="#bebebe" fill-rule="evenodd" d="M4.0 8.5h8.0a3.0 3.0 0 0 1 0 6h-8.0a3.0 3.0 0 0 1 0 -6zM9.6 11.5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0 -3.8 0z"/>
+</svg>

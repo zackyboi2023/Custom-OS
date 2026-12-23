@@ -1,19 +1,27 @@
 #!/bin/sh
 # Warmer screen colours in the evening, when turned on in Control Panel > Devices.
 #   night-light        keeps it right, checking every few minutes (started at sign-in)
-#   night-light now    sets it once (after the switch is changed)
+#   night-light now    sets it once (after the switch or the brightness is changed)
 # To change the hours or how warm it gets, change these. 6500 is normal, lower is warmer.
 START=20        # 8pm
 END=7           # 7am
 WARM=4000
 
+# Screens without a backlight (desktops) are dimmed in software too: Control Center's
+# brightness slider saves how bright (0.10 to 1.00) in ~/.config/mydistro/brightness.
+BRIGHTNESS_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/brightness"
+
 apply() {
     hour="$(date +%-H)"
+    bright="$(cat "$BRIGHTNESS_FILE" 2>/dev/null)"
+    case "$bright" in 0.[1-9]*|1|1.0*) ;; *) bright=1.00 ;; esac
     if [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/night-light" ] &&
         { [ "$hour" -ge $START ] || [ "$hour" -lt $END ]; }; then
-        xsct $WARM
-    else
+        xsct $WARM "$bright"
+    elif [ "$bright" = 1.00 ] || [ "$bright" = 1 ]; then
         xsct 0
+    else
+        xsct 6500 "$bright"
     fi
 }
 

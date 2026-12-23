@@ -1,0 +1,757 @@
+#!/usr/bin/python3
+"""Control Center: the panel that drops down from the switches icon at the top right
+of the top bar (like a Mac's). Quick switches for Wi-Fi, Bluetooth, Do Not Disturb,
+Night Light and Dark Theme, sliders for volume and brightness, and what's playing.
+
+Clicking the icon again, clicking anywhere else or pressing Esc closes it. It stays
+running in the background after the first time, so it opens straight away.
+
+How each part works:
+  Network        NetworkManager (the switch turns Wi-Fi on or off)
+  Bluetooth      BlueZ (the switch turns Bluetooth on or off; the name opens Bluetooth)
+  Settings       opens Control Panel
+  Do Not Disturb the notification service's own setting (xfce4-notifyd)
+  Night Light    the same switch as Control Panel > Devices (/usr/libexec/mydistro/night-light)
+  Dark Theme     /usr/libexec/mydistro/appearance light | dark
+  Volume         pactl (or wpctl)
+  Brightness     the screen's backlight on laptops (through logind, no password),
+                 or a software dimmer on desktops (saved in ~/.config/mydistro/brightness,
+                 applied by night-light with xsct)
+  Now Playing    playerctl, so any player that shows on the music widget
+"""
+import glob
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+GLib.set_prgname("mydistro-control-center")      # picom gives this window its glass
+CONF = GLib.get_user_config_dir()
+NIGHT_ON = os.path.join(CONF, "mydistro", "night-light")
+SOFT_BRIGHTNESS = os.path.join(CONF, "mydistro", "brightness")
+WIDTH = 340
+ACCENT = "#2F7BFF"
+
+LIGHT = dict(window="rgba(246, 247, 250, 0.78)", card="rgba(255, 255, 255, 0.66)", text="#1D1D1F",
+             dim="rgba(0, 0, 0, 0.55)", off="rgba(0, 0, 0, 0.09)", track="rgba(0, 0, 0, 0.12)",
+             edge="rgba(0, 0, 0, 0.10)", hover="rgba(0, 0, 0, 0.05)")
+DARK = dict(window="rgba(28, 30, 38, 0.78)", card="rgba(255, 255, 255, 0.10)", text="#FFFFFF",
+            dim="rgba(255, 255, 255, 0.60)", off="rgba(255, 255, 255, 0.16)", track="rgba(255, 255, 255, 0.18)",
+            edge="rgba(255, 255, 255, 0.12)", hover="rgba(255, 255, 255, 0.07)")
+
+CSS = """
+.cc-window { background-color: {window}; color: {text}; font-family: Inter, "Noto Sans", sans-serif;
+    border: 1px solid {edge}; border-radius: 18px; }
+.cc-window label { color: {text}; }
+.cc-window .cc-dim { color: {dim}; font-size: 0.82em; }
+.cc-window .cc-title { font-weight: 600; font-size: 0.95em; }
+.cc-window .cc-heading { font-weight: 600; font-size: 0.9em; }
+.cc-card { background-color: {card}; border-radius: 14px; padding: 10px; border: 1px solid {edge}; }
+.cc-window button { background: none; background-image: none; border: none; box-shadow: none;
+    padding: 0; margin: 0; min-height: 0; min-width: 0; outline: none; text-shadow: none; }
+.cc-window button.cc-row { border-radius: 10px; padding: 3px 4px; }
+.cc-window button.cc-row:hover, .cc-window button.cc-tile:hover, .cc-window button.cc-card:hover {
+    background-color: {hover}; }
+.cc-window button.cc-card { background-color: {card}; border-radius: 14px; padding: 10px;
+    border: 1px solid {edge}; }
+.cc-window button.cc-tile { background-color: {card}; border-radius: 14px; padding: 8px 4px;
+    border: 1px solid {edge}; }
+.cc-window .cc-circle { background-color: {off}; border-radius: 50%; min-width: 30px; min-height: 30px; }
+.cc-window .cc-circle image { color: {text}; }
+.cc-window .cc-circle.on { background-color: {accent}; }
+.cc-window .cc-circle.on image { color: #FFFFFF; }
+.cc-window .cc-tile-icon { border-radius: 50%; min-width: 30px; min-height: 30px; background-color: {off}; }
+.cc-window .on .cc-tile-icon { background-color: {accent}; }
+.cc-window .on .cc-tile-icon image { color: #FFFFFF; }
+.cc-window scale { padding: 4px 0; margin: 0; }
+.cc-window scale trough { min-height: 6px; border-radius: 3px; background-color: {track};
+    background-image: none; border: none; box-shadow: none; }
+.cc-window scale highlight { background-color: {accent}; background-image: none; border-radius: 3px;
+    border: none; min-height: 6px; }
+.cc-window scale slider { min-width: 18px; min-height: 18px; margin: -7px 0; border-radius: 50%;
+    background-color: #FFFFFF; background-image: none; border: none;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+.cc-window .cc-media-button image { color: {text}; }
+.cc-window .cc-media-button:disabled image { color: {dim}; }
+"""
+
+
+def run(*command, timeout=3):
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        return done.stdout if done.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def start(*command):
+    try:
+        subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+
+def icon(*names, size=Gtk.IconSize.BUTTON):
+    return Gtk.Image.new_from_gicon(Gio.ThemedIcon.new_from_names(list(names)), size)
+
+
+def label(text="", style=None, **kw):
+    widget = Gtk.Label(label=text, xalign=0, **kw)
+    widget.set_ellipsize(3)         # PANGO_ELLIPSIZE_END
+    if style:
+        widget.get_style_context().add_class(style)
+    return widget
+
+
+def styled(widget, *names):
+    for name in names:
+        widget.get_style_context().add_class(name)
+    return widget
+
+
+# --- What each switch talks to -------------------------------------------------
+
+class Bus:
+    def __init__(self):
+        try:
+            self.system = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        except GLib.Error:
+            self.system = None
+
+    def get(self, name, path, interface, prop):
+        try:
+            reply = self.system.call_sync(name, path, "org.freedesktop.DBus.Properties", "Get",
+                                          GLib.Variant("(ss)", (interface, prop)), None,
+                                          Gio.DBusCallFlags.NO_AUTO_START, 1500, None)
+            return reply.unpack()[0]
+        except (GLib.Error, AttributeError):
+            return None
+
+    def set(self, name, path, interface, prop, value):
+        try:
+            self.system.call_sync(name, path, "org.freedesktop.DBus.Properties", "Set",
+                                  GLib.Variant("(ssv)", (interface, prop, value)), None, 0, 3000, None)
+            return True
+        except (GLib.Error, AttributeError):
+            return False
+
+    def call(self, name, path, interface, method, args=None, timeout=1500):
+        try:
+            return self.system.call_sync(name, path, interface, method, args, None,
+                                         Gio.DBusCallFlags.NO_AUTO_START, timeout, None).unpack()
+        except (GLib.Error, AttributeError):
+            return None
+
+    def running(self, name):
+        """Whether a service is running, without starting it (starting Bluetooth on a
+        computer without it makes the system wait 25 seconds)."""
+        answer = self.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                           "NameHasOwner", GLib.Variant("(s)", (name,)))
+        return bool(answer and answer[0])
+
+
+BUS = Bus()
+NM = ("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager")
+
+
+def network():
+    """(connected?, has Wi-Fi?, Wi-Fi switched on?, what it says underneath)"""
+    devices = BUS.call(*NM, "GetDevices") or ([],)
+    wifi = any(BUS.get(NM[0], path, "org.freedesktop.NetworkManager.Device", "DeviceType") == 2
+               for path in devices[0])
+    enabled = bool(BUS.get(*NM, "WirelessEnabled")) if wifi else False
+    primary = BUS.get(*NM, "PrimaryConnection")
+    line = None
+    if primary and primary != "/":
+        active = "org.freedesktop.NetworkManager.Connection.Active"
+        kind = BUS.get(NM[0], primary, active, "Type") or ""
+        if "wireless" in kind:
+            line = BUS.get(NM[0], primary, active, "Id") or "Connected"
+        elif "ethernet" in kind:
+            line = "Ethernet"
+        else:
+            line = BUS.get(NM[0], primary, active, "Id") or "Connected"
+    if line is None:
+        line = "Off" if wifi and not enabled else "Not connected"
+    return line not in ("Off", "Not connected"), wifi, enabled, line
+
+
+def set_wifi(on):
+    BUS.set(*NM, "WirelessEnabled", GLib.Variant("b", on))
+
+
+def bluetooth():
+    """(adapter path or None, powered?, what it says underneath)"""
+    if not BUS.running("org.bluez"):
+        return None, False, "Not available"
+    objects = BUS.call("org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
+    if not objects:
+        return None, False, "Not available"
+    adapter, powered, connected = None, False, None
+    for path, interfaces in objects[0].items():
+        if "org.bluez.Adapter1" in interfaces and adapter is None:
+            adapter, powered = path, bool(interfaces["org.bluez.Adapter1"].get("Powered"))
+        device = interfaces.get("org.bluez.Device1")
+        if device and device.get("Connected"):
+            connected = device.get("Alias") or device.get("Name")
+    if adapter is None:
+        return None, False, "Not available"
+    if not powered:
+        return adapter, False, "Off"
+    return adapter, True, connected or "On"
+
+
+def set_bluetooth(adapter, on):
+    if on:
+        run("rfkill", "unblock", "bluetooth")
+    if not BUS.set("org.bluez", adapter, "org.bluez.Adapter1", "Powered", GLib.Variant("b", on)) and on:
+        time.sleep(0.5)             # just unblocked: give the adapter a moment
+        BUS.set("org.bluez", adapter, "org.bluez.Adapter1", "Powered", GLib.Variant("b", on))
+
+
+def do_not_disturb():
+    return (run("xfconf-query", "-c", "xfce4-notifyd", "-p", "/do-not-disturb") or "").strip() == "true"
+
+
+def set_do_not_disturb(on):
+    run("xfconf-query", "-c", "xfce4-notifyd", "-p", "/do-not-disturb", "-n", "-t", "bool",
+        "-s", "true" if on else "false")
+
+
+def night_light():
+    return os.path.exists(NIGHT_ON)
+
+
+def set_night_light(on):
+    os.makedirs(os.path.dirname(NIGHT_ON), exist_ok=True)
+    if on:
+        open(NIGHT_ON, "w").close()
+    elif os.path.exists(NIGHT_ON):
+        os.remove(NIGHT_ON)
+    start("/usr/libexec/mydistro/night-light", "now")
+
+
+def dark_theme():
+    return "dark" in (Gtk.Settings.get_default().get_property("gtk-theme-name") or "").lower()
+
+
+def set_dark_theme(on):
+    start("/usr/libexec/mydistro/appearance", "dark" if on else "light")
+
+
+class Volume:
+    """The default speakers, through PipeWire or PulseAudio."""
+    def __init__(self):
+        self.pactl = shutil.which("pactl")
+        self.wpctl = shutil.which("wpctl")
+
+    def get(self):
+        """(percent, muted) or None"""
+        if self.pactl:
+            level = run("pactl", "get-sink-volume", "@DEFAULT_SINK@")
+            mute = run("pactl", "get-sink-mute", "@DEFAULT_SINK@") or ""
+            found = re.search(r"(\d+)%", level or "")
+            if found:
+                return int(found.group(1)), "yes" in mute
+        if self.wpctl:
+            found = re.search(r"Volume:\s*([\d.]+)(.*)", run("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@") or "")
+            if found:
+                return round(float(found.group(1)) * 100), "MUTED" in found.group(2)
+        return None
+
+    def set(self, percent):
+        if self.pactl:
+            start("pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{int(percent)}%")
+        elif self.wpctl:
+            start("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{percent / 100:.2f}")
+
+    def set_muted(self, muted):
+        if self.pactl:
+            start("pactl", "set-sink-mute", "@DEFAULT_SINK@", "1" if muted else "0")
+        elif self.wpctl:
+            start("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if muted else "0")
+
+
+class Brightness:
+    """The backlight on laptops; a software dimmer on screens without one."""
+    def __init__(self):
+        self.light = None
+        order = {"firmware": 0, "platform": 1, "raw": 2}
+        found = []
+        for path in glob.glob("/sys/class/backlight/*"):
+            try:
+                kind = open(os.path.join(path, "type")).read().strip()
+                top = int(open(os.path.join(path, "max_brightness")).read())
+            except (OSError, ValueError):
+                continue
+            if top > 0:
+                found.append((order.get(kind, 3), path, top))
+        if found:
+            _, self.light, self.top = sorted(found)[0]
+
+    def get(self):
+        if self.light:
+            try:
+                return round(100 * int(open(os.path.join(self.light, "brightness")).read()) / self.top)
+            except (OSError, ValueError):
+                return 100
+        try:
+            return round(float(open(SOFT_BRIGHTNESS).read()) * 100)
+        except (OSError, ValueError):
+            return 100
+
+    def set(self, percent):
+        if self.light:
+            value = max(1, round(self.top * percent / 100))
+            BUS.call("org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+                     "org.freedesktop.login1.Session", "SetBrightness",
+                     GLib.Variant("(ssu)", ("backlight", os.path.basename(self.light), value)))
+            return
+        os.makedirs(os.path.dirname(SOFT_BRIGHTNESS), exist_ok=True)
+        with open(SOFT_BRIGHTNESS, "w") as file:
+            file.write(f"{percent / 100:.2f}\n")
+        start("/usr/libexec/mydistro/night-light", "now")
+
+
+def now_playing():
+    """(playing?, title, artist) or None when nothing is playing"""
+    out = run("playerctl", "metadata", "--format", "{{status}}\t{{title}}\t{{artist}}", timeout=2)
+    if not out:
+        return None
+    status, _, rest = out.rstrip("\n").partition("\t")
+    title, _, artist = rest.partition("\t")
+    if status not in ("Playing", "Paused") or not (title or artist):
+        return None
+    return status == "Playing", title, artist
+
+
+# --- The panel -------------------------------------------------------------------
+
+class Switch(Gtk.Button):
+    """A round icon (blue when on) with a title and a line underneath. The circle flips
+    the switch; the words open the matching settings."""
+    def __init__(self, title, icons, on_flip=None, on_open=None):
+        super().__init__()
+        styled(self, "cc-row")
+        box = Gtk.Box(spacing=9)
+        self.circle = styled(Gtk.Button(can_focus=False, valign=Gtk.Align.CENTER), "cc-circle")
+        self.image = icon(*icons)
+        self.circle.add(self.image)
+        self.circle.set_size_request(30, 30)
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        self.title = label(title, "cc-title")
+        self.line = label("", "cc-dim")
+        words.pack_start(self.title, False, False, 0)
+        words.pack_start(self.line, False, False, 0)
+        box.pack_start(self.circle, False, False, 0)
+        box.pack_start(words, True, True, 0)
+        self.add(box)
+        self.circle.connect("clicked", lambda _b: (on_flip or on_open)())
+        self.connect("clicked", lambda _b: (on_open or on_flip)())
+
+    def show_state(self, on, line, title=None, icons=None):
+        context = self.circle.get_style_context()
+        (context.add_class if on else context.remove_class)("on")
+        self.line.set_text(line)
+        if title:
+            self.title.set_text(title)
+        if icons:
+            self.image.set_from_gicon(Gio.ThemedIcon.new_from_names(list(icons)), Gtk.IconSize.BUTTON)
+
+
+class Tile(Gtk.Button):
+    """A small square switch: an icon over a name (Night Light, Dark Theme)."""
+    def __init__(self, title, icons, on_flip, tooltip):
+        super().__init__(tooltip_text=tooltip)
+        styled(self, "cc-tile")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        circle = styled(Gtk.Box(halign=Gtk.Align.CENTER), "cc-tile-icon")
+        circle.set_size_request(30, 30)
+        image = icon(*icons)
+        image.set_hexpand(True)
+        circle.set_center_widget(image)
+        name = Gtk.Label(label=title, justify=Gtk.Justification.CENTER, wrap=True)
+        name.get_style_context().add_class("cc-dim")
+        box.pack_start(circle, False, False, 0)
+        box.pack_start(name, False, False, 0)
+        self.add(box)
+        self.connect("clicked", lambda _b: on_flip())
+
+    def show_state(self, on):
+        (self.get_style_context().add_class if on else self.get_style_context().remove_class)("on")
+
+
+class Slider(Gtk.Box):
+    """A heading, then an icon and a slider (Volume, Display Brightness)."""
+    def __init__(self, heading, icons, lowest, on_change, on_icon=None):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        styled(self, "cc-card")
+        self.pack_start(label(heading, "cc-heading"), False, False, 0)
+        row = Gtk.Box(spacing=8)
+        self.button = Gtk.Button(can_focus=False, valign=Gtk.Align.CENTER)
+        self.image = icon(*icons)
+        self.button.add(self.image)
+        if on_icon:
+            self.button.connect("clicked", lambda _b: on_icon())
+        self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, lowest, 100, 1)
+        self.scale.set_draw_value(False)
+        self.scale.set_hexpand(True)
+        self.scale.set_can_focus(False)
+        self.dragging = False
+        self.quiet = False
+        self.scale.connect("button-press-event", lambda *_: setattr(self, "dragging", True) or False)
+        self.scale.connect("button-release-event", lambda *_: setattr(self, "dragging", False) or False)
+        self.wanted = None
+        self.on_change = on_change
+        self.scale.connect("value-changed", self.changed)
+        row.pack_start(self.button, False, False, 0)
+        row.pack_start(self.scale, True, True, 0)
+        self.pack_start(row, False, False, 0)
+
+    def changed(self, scale):
+        if self.quiet:
+            return
+        # Apply at most every 60 ms while dragging, so the sound system keeps up
+        if self.wanted is None:
+            GLib.timeout_add(60, self.apply)
+        self.wanted = scale.get_value()
+
+    def apply(self):
+        if self.wanted is not None:
+            self.on_change(self.wanted)
+        self.wanted = None
+        return False
+
+    def show_value(self, value, icons=None):
+        if self.dragging or self.wanted is not None:
+            return
+        self.quiet = True
+        self.scale.set_value(value)
+        self.quiet = False
+        if icons:
+            self.image.set_from_gicon(Gio.ThemedIcon.new_from_names(list(icons)), Gtk.IconSize.BUTTON)
+
+
+class NowPlaying(Gtk.Box):
+    def __init__(self, refresh):
+        super().__init__()
+        styled(self, "cc-card")
+        self.set_size_request(-1, 58)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True)
+        nothing = Gtk.Label(label="No Media Playing", valign=Gtk.Align.CENTER)
+        nothing.get_style_context().add_class("cc-dim")
+        self.stack.add_named(nothing, "nothing")
+        playing = Gtk.Box(spacing=8)
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, hexpand=True)
+        self.title = label("", "cc-title")
+        self.artist = label("", "cc-dim")
+        words.pack_start(self.title, False, False, 0)
+        words.pack_start(self.artist, False, False, 0)
+        playing.pack_start(words, True, True, 0)
+        self.play_image = icon("media-playback-start-symbolic")
+        for names, command in ((("media-skip-backward-symbolic",), "previous"),
+                               (None, "play-pause"),
+                               (("media-skip-forward-symbolic",), "next")):
+            button = styled(Gtk.Button(can_focus=False, valign=Gtk.Align.CENTER), "cc-media-button")
+            button.add(self.play_image if names is None else icon(*names))
+            button.set_size_request(28, 28)
+            button.connect("clicked", lambda _b, c=command: (start("playerctl", c),
+                                                              GLib.timeout_add(400, refresh)))
+            playing.pack_start(button, False, False, 0)
+        self.stack.add_named(playing, "playing")
+        self.pack_start(self.stack, True, True, 0)
+
+    def show(self, playing):
+        if not playing:
+            self.stack.set_visible_child_name("nothing")
+            return False
+        is_playing, title, artist = playing
+        self.title.set_text(title or artist)
+        self.artist.set_text(artist if title else "")
+        self.play_image.set_from_icon_name("media-playback-pause-symbolic" if is_playing
+                                           else "media-playback-start-symbolic", Gtk.IconSize.BUTTON)
+        self.stack.set_visible_child_name("playing")
+        return False
+
+
+class ControlCenter(Gtk.Window):
+    def __init__(self, app):
+        super().__init__(application=app, title="Control Center", decorated=False, resizable=False,
+                         skip_taskbar_hint=True, skip_pager_hint=True)
+        self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+        self.set_keep_above(True)
+        self.set_default_size(WIDTH, -1)
+        screen = self.get_screen()
+        if screen.get_rgba_visual() and screen.is_composited():
+            self.set_visual(screen.get_rgba_visual())
+        styled(self, "cc-window")
+        self.hidden_at = 0
+        self.grabbed = False
+        self.timer = None
+        self.asking = False
+        self.state = {}
+        self.volume = Volume()
+        self.brightness = Brightness()
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=12)
+        top = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True)
+
+        switches = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "cc-card")
+        switches.set_property("margin", 0)
+        self.net = Switch("Wi-Fi", ["network-wireless-symbolic"], self.flip_wifi,
+                          lambda: self.open("mydistro-control-panel", "wifi"))
+        self.blue = Switch("Bluetooth", ["bluetooth-active-symbolic"], self.flip_bluetooth,
+                           lambda: self.open("blueman-manager"))
+        self.settings = Switch("Settings", ["preferences-system-symbolic", "emblem-system-symbolic"],
+                               on_open=lambda: self.open("mydistro-control-panel"))
+        self.settings.show_state(True, "Control Panel")
+        for row in (self.net, self.blue, self.settings):
+            switches.pack_start(row, False, False, 0)
+        top.attach(switches, 0, 0, 1, 2)
+
+        self.dnd = Switch("Do Not\nDisturb", ["notifications-disabled-symbolic", "notification-disabled-symbolic",
+                                               "preferences-system-notifications-symbolic"],
+                          self.flip_dnd)
+        self.dnd.title.set_ellipsize(0)
+        self.dnd.line.set_no_show_all(True)
+        self.dnd.line.hide()
+        dnd_card = styled(Gtk.Box(), "cc-card")
+        dnd_card.pack_start(self.dnd, True, True, 0)
+        top.attach(dnd_card, 1, 0, 1, 1)
+
+        tiles = Gtk.Box(spacing=10, homogeneous=True)
+        self.night = Tile("Night\nLight", ["night-light-symbolic", "weather-clear-night-symbolic"],
+                          self.flip_night, "Warmer colours from 8pm to 7am")
+        self.dark = Tile("Dark\nTheme", ["zackos-dark-theme-symbolic"],
+                         self.flip_dark, "Dark windows, menus and top bar")
+        tiles.pack_start(self.night, True, True, 0)
+        tiles.pack_start(self.dark, True, True, 0)
+        top.attach(tiles, 1, 1, 1, 1)
+        outer.pack_start(top, False, False, 0)
+
+        self.sound = Slider("Sound", ["audio-volume-high-symbolic"], 0, self.volume.set, self.flip_mute)
+        self.light = Slider("Display", ["display-brightness-symbolic"], 10, self.brightness.set)
+        self.media = NowPlaying(self.refresh)
+        for part in (self.sound, self.light, self.media):
+            outer.pack_start(part, False, False, 0)
+        self.add(outer)
+
+        # Like a menu: while it's open it holds the mouse and keyboard, so a click anywhere
+        # else (the icon in the top bar too) or Esc closes it
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("map-event", lambda *_: GLib.timeout_add(30, self.grab, 0) and False)
+        self.connect("button-press-event", self.pressed)
+        self.connect("focus-out-event", lambda *_: self.close_now() if not self.grabbed else False)
+        self.connect("key-press-event", self.key)
+        self.connect("delete-event", lambda *_: self.close_now() or True)
+        Gtk.Settings.get_default().connect("notify::gtk-theme-name", lambda *_: self.restyle())
+        self.provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(screen, self.provider,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_USER + 2)
+        self.restyle()
+
+    def restyle(self):
+        colours = dict(DARK if dark_theme() else LIGHT, accent=ACCENT)
+        css = CSS
+        for key, value in colours.items():
+            css = css.replace("{" + key + "}", value)
+        self.provider.load_from_data(css.encode())
+        if self.get_visible():
+            self.refresh()
+
+    # Opening and closing
+    def toggle(self):
+        if self.get_visible():
+            self.close_now()
+        elif time.monotonic() - self.hidden_at > 0.4:     # that click was what closed it
+            self.open_now()
+
+    def open_now(self):
+        self.refresh()
+        self.show_all()
+        display = Gdk.Display.get_default()
+        seat = display.get_default_seat()
+        _screen, x, y = seat.get_pointer().get_position()
+        monitor = display.get_monitor_at_point(x, y)
+        area = monitor.get_workarea()
+        width = max(WIDTH, self.get_allocated_width())
+        self.move(area.x + area.width - width - 8, area.y + 6)
+        # Take the keyboard (so Esc and clicking elsewhere close it), with the X server's
+        # own time so the window manager doesn't treat it as a pop-up stealing focus
+        try:
+            gi.require_version("GdkX11", "3.0")
+            from gi.repository import GdkX11
+            self.present_with_time(GdkX11.x11_get_server_time(self.get_window()))
+        except (ImportError, ValueError, TypeError):
+            self.present()
+        if self.timer is None:
+            self.timer = GLib.timeout_add(1500, self.tick)
+
+    def grab(self, tries):
+        if not self.get_visible() or self.grabbed:
+            return False
+        seat = Gdk.Display.get_default().get_default_seat()
+        status = seat.grab(self.get_window(), Gdk.SeatCapabilities.ALL, True, None, None, None, None)
+        if status == Gdk.GrabStatus.SUCCESS:
+            self.grabbed = True
+            return False
+        return tries < 20 and (GLib.timeout_add(50, self.grab, tries + 1) and False)
+
+    def ungrab(self):
+        if self.grabbed:
+            Gdk.Display.get_default().get_default_seat().ungrab()
+            self.grabbed = False
+
+    def pressed(self, _window, event):
+        """A click outside the panel closes it."""
+        width, height = self.get_size()
+        if event.window != self.get_window() and not self.get_window().is_viewable():
+            return False
+        x, y = event.x_root, event.y_root
+        left, top = self.get_position()
+        if not (left <= x < left + width and top <= y < top + height):
+            self.close_now()
+            return True
+        return False
+
+    def close_now(self):
+        self.ungrab()
+        if self.get_visible():
+            self.hidden_at = time.monotonic()
+            self.hide()
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = None
+        return True
+
+    def key(self, _window, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.close_now()
+        return False
+
+    def open(self, *command):
+        self.close_now()
+        start(*command)
+
+    def tick(self):
+        self.refresh()
+        return True
+
+    # Showing how things are. Asking each part takes a moment, so it's done in the
+    # background and the panel opens straight away with what it showed last time.
+    def refresh(self):
+        if not self.asking:
+            self.asking = True
+            threading.Thread(target=self.ask, daemon=True).start()
+        return False
+
+    def ask(self):
+        state = {}
+        try:
+            state["net_on"], state["wifi"], state["wifi_on"], state["net_line"] = network()
+            state["bt_adapter"], state["bt_on"], state["bt_line"] = bluetooth()
+            state["dnd"] = do_not_disturb()
+            state["night"] = night_light()
+            state["volume"] = self.volume.get()
+            state["brightness"] = self.brightness.get()
+            state["media"] = now_playing()
+        finally:
+            GLib.idle_add(self.show_state, state)
+
+    def show_state(self, state):
+        self.asking = False
+        self.state.update(state)
+        if "net_line" in state:
+            line = state["net_line"]
+            if state["wifi"]:
+                self.net.show_state(state["wifi_on"], line, "Wi-Fi",
+                                    ["network-wireless-symbolic"] if state["wifi_on"] else
+                                    ["network-wireless-offline-symbolic", "network-wireless-disabled-symbolic"])
+            else:
+                self.net.show_state(state["net_on"], line, "Network",
+                                    ["network-wired-symbolic"] if state["net_on"] else ["network-offline-symbolic"])
+        if "bt_line" in state:
+            self.blue.show_state(state["bt_on"], state["bt_line"],
+                                 icons=["bluetooth-active-symbolic"] if state["bt_on"] else
+                                 ["bluetooth-disabled-symbolic", "bluetooth-active-symbolic"])
+            self.blue.circle.set_sensitive(state["bt_adapter"] is not None)
+        if "dnd" in state:
+            self.dnd.show_state(state["dnd"], "")
+        if "night" in state:
+            self.night.show_state(state["night"])
+        self.dark.show_state(dark_theme())
+        if "volume" in state:
+            level = state["volume"]
+            self.sound.set_sensitive(level is not None)
+            if level:
+                percent, muted = level
+                names = ("audio-volume-muted-symbolic" if muted or percent == 0 else
+                         "audio-volume-low-symbolic" if percent < 34 else
+                         "audio-volume-medium-symbolic" if percent < 67 else "audio-volume-high-symbolic")
+                self.state["muted"] = muted
+                self.sound.show_value(min(percent, 100), [names])
+        if "brightness" in state:
+            self.light.show_value(state["brightness"])
+        if "media" in state:
+            self.media.show(state["media"])
+        return False
+
+    # The switches
+    def flip_wifi(self):
+        if not self.state.get("wifi"):
+            return self.open("mydistro-control-panel", "wifi")
+        set_wifi(not self.state.get("wifi_on"))
+        GLib.timeout_add(800, self.refresh)
+
+    def flip_bluetooth(self):
+        adapter = self.state.get("bt_adapter")
+        if adapter:
+            powered = self.state.get("bt_on")
+            threading.Thread(target=set_bluetooth, args=(adapter, not powered), daemon=True).start()
+            GLib.timeout_add(1200, self.refresh)
+
+    def flip_dnd(self):
+        on = not self.state.get("dnd")
+        self.state["dnd"] = on
+        self.dnd.show_state(on, "")
+        threading.Thread(target=set_do_not_disturb, args=(on,), daemon=True).start()
+
+    def flip_night(self):
+        set_night_light(not night_light())
+        self.refresh()
+
+    def flip_dark(self):
+        set_dark_theme(not dark_theme())
+
+    def flip_mute(self):
+        self.volume.set_muted(not self.state.get("muted", False))
+        GLib.timeout_add(250, self.refresh)
+
+
+class App(Gtk.Application):
+    """One Control Center per person. Starting it again (or the top bar icon's quick
+    message, see /usr/libexec/mydistro/topbar-control-center) opens or closes it."""
+    def __init__(self, background):
+        super().__init__(application_id="net.zackos.ControlCenter")
+        self.window = None
+        self.background = background            # started hidden at sign-in
+
+    def do_activate(self):
+        if self.window is None:
+            self.window = ControlCenter(self)
+            self.hold()                         # keep running when closed, to open fast
+            if self.background:
+                return
+        self.window.toggle()
+
+
+if __name__ == "__main__":
+    sys.exit(App("--background" in sys.argv).run(sys.argv[:1]))

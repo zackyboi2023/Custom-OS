@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- A slim bar along the top: menu, the app you're using, weather, status icons, clock.
+<!-- A slim bar along the top: menu, the app you're using, weather, system information
+     (SSD, GPU, CPU, RAM), status icons, Control Center, clock.
      Its colours are set by /usr/libexec/mydistro/appearance for light and dark.
      The dock at the bottom is Plank (/usr/share/mydistro/xdg/autostart/plank.desktop). -->
 <channel name="xfce4-panel" version="1.0">
@@ -21,10 +22,15 @@
         <value type="int" value="10"/>
         <value type="int" value="2"/>
         <value type="int" value="9"/>
+        <value type="int" value="11"/>
+        <value type="int" value="12"/>
+        <value type="int" value="13"/>
+        <value type="int" value="14"/>
         <value type="int" value="3"/>
         <value type="int" value="4"/>
         <value type="int" value="5"/>
         <value type="int" value="6"/>
+        <value type="int" value="15"/>
         <value type="int" value="7"/>
       </property>
     </property>
@@ -77,6 +83,45 @@
       <property name="use-label" type="bool" value="false"/>
       <property name="text" type="string" value=""/>
       <property name="update-period" type="int" value="120000"/>
+      <property name="font" type="string" value="Noto Sans 10"/>
+    </property>
+    <!-- System information, like a Mac menu bar's stats: how full the drive is, and
+         how busy the graphics (when they say), processor and memory are.
+         /usr/libexec/mydistro/topbar-stats; clicking one opens Task Manager. -->
+    <property name="plugin-11" type="string" value="genmon">
+      <property name="command" type="string" value="/usr/libexec/mydistro/topbar-stats disk"/>
+      <property name="use-label" type="bool" value="false"/>
+      <property name="text" type="string" value=""/>
+      <property name="update-period" type="int" value="60000"/>
+      <property name="font" type="string" value="Noto Sans 9"/>
+    </property>
+    <property name="plugin-12" type="string" value="genmon">
+      <property name="command" type="string" value="/usr/libexec/mydistro/topbar-stats gpu"/>
+      <property name="use-label" type="bool" value="false"/>
+      <property name="text" type="string" value=""/>
+      <property name="update-period" type="int" value="2000"/>
+      <property name="font" type="string" value="Noto Sans 9"/>
+    </property>
+    <property name="plugin-13" type="string" value="genmon">
+      <property name="command" type="string" value="/usr/libexec/mydistro/topbar-stats cpu"/>
+      <property name="use-label" type="bool" value="false"/>
+      <property name="text" type="string" value=""/>
+      <property name="update-period" type="int" value="2000"/>
+      <property name="font" type="string" value="Noto Sans 9"/>
+    </property>
+    <property name="plugin-14" type="string" value="genmon">
+      <property name="command" type="string" value="/usr/libexec/mydistro/topbar-stats ram"/>
+      <property name="use-label" type="bool" value="false"/>
+      <property name="text" type="string" value=""/>
+      <property name="update-period" type="int" value="3000"/>
+      <property name="font" type="string" value="Noto Sans 9"/>
+    </property>
+    <!-- The Control Center switches (/usr/libexec/mydistro/control-center) -->
+    <property name="plugin-15" type="string" value="genmon">
+      <property name="command" type="string" value="/usr/libexec/mydistro/topbar-control-center"/>
+      <property name="use-label" type="bool" value="false"/>
+      <property name="text" type="string" value=""/>
+      <property name="update-period" type="int" value="3600000"/>
       <property name="font" type="string" value="Noto Sans 10"/>
     </property>
   </property>

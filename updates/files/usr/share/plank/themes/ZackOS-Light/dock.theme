@@ -2,7 +2,7 @@
 # Switched between light and dark by /usr/libexec/mydistro/appearance.
 [PlankTheme]
 TopRoundness=18
-BottomRoundness=18
+BottomRoundness=0
 LineWidth=1
 OuterStrokeColor=20;;40;;80;;45
 FillStartColor=255;;255;;255;;165

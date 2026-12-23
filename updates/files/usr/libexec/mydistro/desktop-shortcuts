@@ -4,8 +4,8 @@ icons off when they are removed. Runs as the user: when they sign in, and whenev
 an app folder changes (see mydistro-desktop-shortcuts.path).
 
 Apps that came with the OS are left out. A shortcut the user deletes stays deleted.
-In the dock, a new app goes with your apps, before the divider (the coding apps
-are after it). Control Panel > Apps turns either off.
+In the dock, a new app goes with your apps, before the divider (the Bin is after
+it). Control Panel > Apps turns either off.
 """
 import glob
 import hashlib
@@ -215,6 +215,11 @@ def update():
         json.dump({"known": {key: name for key, (_path, name) in current.items()}, "made": made}, file)
     os.replace(f"{STATE}.new", STATE)
 
+
+# Before Zack OS is installed (running from the USB stick) the desktop shows only the
+# installer's icon, so no shortcuts are made (see /usr/libexec/mydistro/live-desktop)
+if os.path.isdir("/run/live/medium"):
+    raise SystemExit
 
 seen = settled()
 update()

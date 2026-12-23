@@ -5,6 +5,7 @@ import subprocess
 
 from gi.repository import GLib, Gtk
 
+import look
 from widgets import card, label, row
 
 TOOL = "/usr/libexec/mydistro/display"
@@ -57,10 +58,44 @@ class DisplayPage(Gtk.Box):
         if not now.get("resolutions"):
             self.pack_start(label("This screen doesn't offer other resolutions.", "dim-label"), False, False, 0)
 
+        # --- Turning the screen off ---
+        off = now.get("screen_off", {})
+        choices = now.get("screen_off_choices", [0, 1, 2, 5, 10, 15, 30, 60])
+        if now.get("laptop"):
+            self.pack_start(label("Turn off the screen when it isn't being used", "cp-subheading"),
+                            False, False, 0)
+            for when, title in (("battery", "On battery"), ("plugged-in", "When plugged in")):
+                self.pack_start(card(row(words(title, "Saves battery. Any key or the mouse turns it back on."
+                                               if when == "battery" else "Pick Never to keep it on."),
+                                         self.screen_off_picker(when, off.get(when, 0), choices))),
+                                False, False, 0)
+        else:
+            self.pack_start(card(row(words("Turn off the screen", "When the computer isn't being used. "
+                                           "Never keeps it on."),
+                                     self.screen_off_picker("both", off.get("plugged-in", 0), choices))),
+                            False, False, 0)
+
         more = Gtk.Button(label="Extra screens and projectors", halign=Gtk.Align.START,
                           relief=Gtk.ReliefStyle.NONE)
         more.connect("clicked", lambda _: subprocess.Popen(["xfce4-display-settings"], start_new_session=True))
         self.pack_start(more, False, False, 0)
+
+    @staticmethod
+    def screen_off_picker(when, minutes, choices):
+        picker = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
+        for choice in choices:
+            if choice == 0:
+                text = "Never"
+            elif choice == 60:
+                text = "After 1 hour"
+            else:
+                text = f"After {choice} minute{'s' if choice != 1 else ''}"
+            picker.append(str(choice), text)
+        if not picker.set_active_id(str(minutes)):
+            picker.append(str(minutes), f"After {minutes} minutes")
+            picker.set_active_id(str(minutes))
+        picker.connect("changed", lambda c: subprocess.Popen([TOOL, "screen-off", when, c.get_active_id()]))
+        return picker
 
     def scale_changed(self, combo):
         subprocess.Popen([TOOL, "scale", combo.get_active_id()])
@@ -82,6 +117,7 @@ class DisplayPage(Gtk.Box):
         dialog = Gtk.MessageDialog(transient_for=self.window, modal=True,
                                    message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
                                    text="Keep these display settings?")
+        look.style_dialog(dialog)
         dialog.add_button("Switch back", Gtk.ResponseType.CANCEL)
         dialog.add_button("Keep changes", Gtk.ResponseType.OK).get_style_context().add_class("suggested-action")
         left = [KEEP_SECONDS]

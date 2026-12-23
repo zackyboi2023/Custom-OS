@@ -1,0 +1,5 @@
+Command=/usr/libexec/mydistro/topbar-stats disk
+UseLabel=0
+Text=
+UpdatePeriod=60000
+Font=Noto Sans 9

@@ -32,7 +32,7 @@ ALL = {
     "clock": ("Clock", "small", "The time, with a ring that fills up each minute"),
     "music": ("Music", "small", "What's playing, with play, back and next"),
     "battery": ("Battery", "small", "Battery level, time left and power mode"),
-    "system": ("System", "small", "How busy the processor, memory and disk are"),
+    "system": ("System", "small", "How busy the processor, graphics, memory and disk are"),
     "world-clocks": ("World clocks", "small", "The time in three cities you choose"),
     "status": ("Zack OS status", "small", "Your version, and whether an update is ready"),
     "weather": ("Weather", "medium", "The temperature and the next few hours"),
@@ -114,9 +114,9 @@ class Preview(Gtk.DrawingArea):
         self.area, prefer = screen_area()
         self.order = order
         self.zoom, self.box, self.spots, self.grid = layout.arrange(order, self.area, prefer)
-        # All the rows this screen can hold (widgets shrink to fit, down to SMALLEST),
-        # so you can see how much room is left
-        z = layout.SMALLEST
+        # All the rows this screen can hold at the widgets' size, so you can see how
+        # much room is left (widgets never shrink to fit more in)
+        z = self.zoom
         self.full_rows = max(1, int((self.area[3] - layout.MARGIN_TOP - layout.MARGIN_BOTTOM + layout.GAP * z)
                                     // ((layout.CELL_H + layout.GAP) * z)))
         self.cell = 40

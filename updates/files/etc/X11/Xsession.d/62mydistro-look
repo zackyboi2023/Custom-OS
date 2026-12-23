@@ -28,9 +28,8 @@ zackos_look || true
 # they're ready before the dock starts; afterwards people pin and unpin their own.
 zackos_dock() {
     zackos_items="${XDG_CONFIG_HOME:-$HOME/.config}/plank/dock1/launchers"
-    # Once: the bin leaves the dock, so apps you open line up straight after your
-    # pinned ones like a Mac (Plank always adds them at the very end). Trash is still
-    # on the desktop and in Files.
+    # Once (0.4.x): the bin left the dock. Since 0.5.2 it's back, last, past the
+    # divider (/usr/libexec/mydistro/dock-sections, step five).
     zackos_mark="${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/dock-without-bin"
     if [ ! -e "$zackos_mark" ]; then
         rm -f "$zackos_items/trash.dockitem"
@@ -38,9 +37,16 @@ zackos_dock() {
     fi
     [ -d "$zackos_items" ] && return 0
     mkdir -p "$zackos_items" || return 0
-    # Your apps | coding apps (the divider is a dock item that does nothing)
-    for zackos_app in thunar firefox-esr org.gnome.Software org.gnome.Calendar org.xfce.mousepad \
-            divider xfce4-terminal code; do
+    # Your apps | the Bin, like a Mac (the divider is a dock item that does nothing).
+    # Chromium is the browser; Firefox and Terminal stay installed but hidden, so they
+    # aren't here. Apps that aren't installed (LibreOffice, VS Code) are left out.
+    for zackos_app in thunar chromium org.gnome.Software org.xfce.mousepad \
+            libreoffice-writer libreoffice-calc libreoffice-impress org.gnome.Calendar code \
+            divider trash; do
+        if [ "$zackos_app" = trash ]; then             # the Bin, last, past the divider
+            printf '[PlankDockItemPreferences]\nLauncher=docklet://trash\n' > "$zackos_items/trash.dockitem"
+            continue
+        fi
         if [ "$zackos_app" = divider ]; then
             printf '[PlankDockItemPreferences]\nLauncher=file:///usr/share/mydistro/dock/divider.desktop\n' \
                 > "$zackos_items/divider.dockitem"
@@ -52,7 +58,13 @@ zackos_dock() {
     done
     # New accounts already have the sections
     mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro" &&
-        touch "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/dock-sections-v1"
+        touch "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/dock-sections-v1" \
+              "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/dock-sections-v2" \
+              "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/dock-sections-v3" \
+              "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/dock-sections-v4" \
+              "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/dock-sections-v5" \
+              "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/dock-sections-v6" \
+              "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/dock-sections-v7"
 }
 zackos_dock || true
 # Once: the big app menu at the top left becomes the short Zack OS menu (0.5.1).
@@ -60,6 +72,10 @@ zackos_dock || true
 if [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/start-menu-v1" ]; then
     pkill -u "$(id -u)" -x xfconfd 2>/dev/null
     /usr/libexec/mydistro/start-menu-switch >/dev/null 2>&1 || true
+fi
+# Once: system information and the Control Center join the top bar (0.5.2)
+if [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/top-bar-v2" ]; then
+    /usr/libexec/mydistro/top-bar-switch >/dev/null 2>&1 || true
 fi
 # The top bar's text colour for light or dark, written before the panel starts
 /usr/libexec/mydistro/appearance top-bar >/dev/null 2>&1 || true

@@ -1,9 +1,18 @@
 #!/usr/bin/python3
-"""Sections in the Zack OS dock:   your apps  |  Terminal and coding apps
+"""Sections in the Zack OS dock:   your apps  |  the Bin (like a Mac)
 
-  dock-sections setup   once per account, before the dock starts: takes Control
-                        Panel off the dock (it's in the Zack OS menu, Spotlight and
-                        Super+comma) and puts the divider before Terminal
+  dock-sections setup   before the dock starts, once per account for each step:
+                        v1 (0.5.1) takes Control Panel off the dock (it's in the Zack
+                        OS menu, Spotlight and Super+comma) and puts the divider
+                        before Terminal; v2 (0.5.2) moves Notes and Calendar after the
+                        divider, next to Terminal; v3 (0.5.2) takes Firefox and
+                        Terminal off the dock (they stay installed, just hidden);
+                        v4 (0.5.2) puts Chromium where Firefox was, once it's installed;
+                        v5 (0.5.2) puts the Bin back, last, past the divider;
+                        v6 (0.5.2) makes it apps | Bin, like a Mac: everything else
+                        moves before the divider, with LibreOffice Writer, Calc and
+                        Impress (when installed) after Calendar; v7 (0.5.2) moves
+                        Calendar to just after the last LibreOffice app
 
 Run by the dock's watchdog (/usr/libexec/mydistro/dock). New accounts get the
 sections from /etc/X11/Xsession.d/62mydistro-look instead. The divider is a dock
@@ -18,6 +27,16 @@ import sys
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
 LAUNCHERS = os.path.join(CONF, "plank", "dock1", "launchers")
 MARK = os.path.join(CONF, "mydistro", "dock-sections-v1")
+MARK2 = os.path.join(CONF, "mydistro", "dock-sections-v2")
+MARK3 = os.path.join(CONF, "mydistro", "dock-sections-v3")
+MARK4 = os.path.join(CONF, "mydistro", "dock-sections-v4")
+MARK5 = os.path.join(CONF, "mydistro", "dock-sections-v5")
+MARK6 = os.path.join(CONF, "mydistro", "dock-sections-v6")
+MARK7 = os.path.join(CONF, "mydistro", "dock-sections-v7")
+OFFICE = ["libreoffice-writer", "libreoffice-calc", "libreoffice-impress"]
+HIDDEN = ["firefox-esr.dockitem", "xfce4-terminal.dockitem"]     # kept installed, not shown
+BROWSER = "chromium"                                              # the browser on the dock
+TOOLS = ["org.xfce.mousepad.dockitem", "org.gnome.Calendar.dockitem"]     # Notes, Calendar
 DOCK = "net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/"
 FIRST = "divider.dockitem"
 CODING = ["xfce4-terminal.dockitem", "code.dockitem", "codium.dockitem", "com.visualstudio.code.dockitem"]
@@ -28,13 +47,132 @@ def divider_file():
         file.write("[PlankDockItemPreferences]\nLauncher=file:///usr/share/mydistro/dock/divider.desktop\n")
 
 
-def setup():
-    if os.path.exists(MARK) or not os.path.isdir(LAUNCHERS):
-        return
+def current_items():
     out = subprocess.run(["gsettings", "get", DOCK, "dock-items"], capture_output=True, text=True).stdout
     items = [i.strip(" '\"") for i in out.strip().strip("@as").strip().strip("[]").split(",") if i.strip(" '\"")]
-    if not items:                                  # no list yet: the dock reads its folder
-        items = sorted(os.listdir(LAUNCHERS))
+    return items or sorted(os.listdir(LAUNCHERS))  # no list yet: the dock reads its folder
+
+
+def save_items(items, mark):
+    value = "[" + ", ".join(f"'{i}'" for i in items) + "]"
+    if subprocess.run(["gsettings", "set", DOCK, "dock-items", value], capture_output=True).returncode == 0:
+        os.makedirs(os.path.dirname(mark), exist_ok=True)
+        open(mark, "w").close()
+
+
+def setup():
+    if not os.path.isdir(LAUNCHERS):
+        return
+    if not os.path.exists(MARK):
+        step_one()
+    if not os.path.exists(MARK2):
+        step_two()
+    if not os.path.exists(MARK4):
+        step_four()
+    if not os.path.exists(MARK3):
+        step_three()
+    if not os.path.exists(MARK5):
+        step_five()
+    if not os.path.exists(MARK6):
+        step_six()
+    if not os.path.exists(MARK7):
+        step_seven()
+
+
+def step_three():
+    """Firefox and Terminal come off the dock (Zack OS hides them everywhere)."""
+    items = [i for i in current_items() if i not in HIDDEN]
+    for gone in HIDDEN:
+        try:
+            os.remove(os.path.join(LAUNCHERS, gone))
+        except FileNotFoundError:
+            pass
+    save_items(items, MARK3)
+
+
+def step_five():
+    """The Bin goes back on the dock, at the very end (after the divider)."""
+    items = [i for i in current_items() if i != "trash.dockitem"] + ["trash.dockitem"]
+    with open(os.path.join(LAUNCHERS, "trash.dockitem"), "w") as file:
+        file.write("[PlankDockItemPreferences]\nLauncher=docklet://trash\n")
+    save_items(items, MARK5)
+
+
+def step_six():
+    """Apps | Bin: everything moves before the divider, in the same order, with the
+    LibreOffice apps (when installed) added after Calendar, or at the end of the apps."""
+    items = current_items()
+    apps = [i for i in items if i not in (FIRST, "trash.dockitem")]
+    spot = apps.index("org.gnome.Calendar.dockitem") + 1 if "org.gnome.Calendar.dockitem" in apps else len(apps)
+    for name in OFFICE:
+        app = f"/usr/share/applications/{name}.desktop"
+        item = f"{name}.dockitem"
+        if os.path.exists(app) and item not in apps:
+            with open(os.path.join(LAUNCHERS, item), "w") as file:
+                file.write(f"[PlankDockItemPreferences]\nLauncher=file://{app}\n")
+            apps.insert(spot, item)
+            spot += 1
+    if not os.path.exists(os.path.join(LAUNCHERS, "trash.dockitem")):
+        with open(os.path.join(LAUNCHERS, "trash.dockitem"), "w") as file:
+            file.write("[PlankDockItemPreferences]\nLauncher=docklet://trash\n")
+    divider_file()
+    save_items(apps + [FIRST, "trash.dockitem"], MARK6)
+
+
+def step_seven():
+    """Calendar moves to just after the last LibreOffice app (when LibreOffice is
+    installed and on the dock)."""
+    items = current_items()
+    calendar = "org.gnome.Calendar.dockitem"
+    if calendar in items:
+        items.remove(calendar)
+        office = [i + 1 for i, item in enumerate(items) if item.startswith("libreoffice-")]
+        if not office:
+            return save_items(current_items(), MARK7)      # nothing to move after
+        items.insert(office[-1], calendar)
+    save_items(items, MARK7)
+
+
+def step_four():
+    """Chromium, the Zack OS browser, goes where Firefox was (or after Files). Runs
+    before step three so Firefox's place is still known. Waits until Chromium is
+    installed: until then it tries again each time the dock starts."""
+    app = f"/usr/share/applications/{BROWSER}.desktop"
+    if not os.path.exists(app):
+        return
+    items = current_items()
+    browser = f"{BROWSER}.dockitem"
+    if browser not in items:
+        if "firefox-esr.dockitem" in items:
+            spot = items.index("firefox-esr.dockitem")
+        elif "thunar.dockitem" in items:
+            spot = items.index("thunar.dockitem") + 1
+        else:
+            spot = 0
+        items.insert(spot, browser)
+        with open(os.path.join(LAUNCHERS, browser), "w") as file:
+            file.write(f"[PlankDockItemPreferences]\nLauncher=file://{app}\n")
+    save_items(items, MARK4)
+
+
+def step_two():
+    """Notes and Calendar go after the divider, after Terminal."""
+    items = current_items()
+    if FIRST not in items:
+        open(MARK2, "w").close()
+        return
+    moving = [i for i in TOOLS if i in items]
+    for item in moving:
+        items.remove(item)
+    after = items.index(FIRST) + 1
+    if after < len(items) and items[after] == "xfce4-terminal.dockitem":
+        after += 1
+    items[after:after] = moving
+    save_items(items, MARK2)
+
+
+def step_one():
+    items = current_items()
     for gone in ("mydistro-control-panel.dockitem",):
         if gone in items:
             items.remove(gone)
@@ -46,10 +184,7 @@ def setup():
         coding = [i for i, name in enumerate(items) if name in CODING]
         items.insert(coding[0] if coding else len(items), FIRST)
         divider_file()
-    value = "[" + ", ".join(f"'{i}'" for i in items) + "]"
-    if subprocess.run(["gsettings", "set", DOCK, "dock-items", value], capture_output=True).returncode == 0:
-        os.makedirs(os.path.dirname(MARK), exist_ok=True)
-        open(MARK, "w").close()
+    save_items(items, MARK)
 
 
 if __name__ == "__main__":

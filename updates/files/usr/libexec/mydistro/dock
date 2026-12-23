@@ -3,9 +3,10 @@
 # (from its menu) stops it. Five crashes in quick succession and it stays off.
 # Control Panel > Display restarts it on purpose after a new resolution.
 crashes=0
-# Sections: your apps | coding apps (see /usr/libexec/mydistro/dock-sections)
-/usr/libexec/mydistro/dock-sections setup 2>/dev/null
 while :; do
+    # Sections: your apps | tools (see /usr/libexec/mydistro/dock-sections). Before
+    # every start, so a Zack OS update that restarts the dock applies straight away.
+    /usr/libexec/mydistro/dock-sections setup 2>/dev/null
     started=$(date +%s)
     plank && exit 0
     note="${XDG_RUNTIME_DIR:-/tmp}/zackos-dock-restart"     # restarted on purpose (a new resolution)

@@ -1,0 +1,11 @@
+[Desktop Entry]
+# Hidden with the terminal (see xfce4-terminal.desktop): Vim only runs inside one
+Version=1.0
+Type=Application
+Name=Vim
+GenericName=Text Editor
+Exec=vim %F
+Icon=gvim
+Terminal=true
+Categories=Utility;TextEditor;
+NoDisplay=true

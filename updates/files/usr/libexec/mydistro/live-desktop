@@ -1,0 +1,11 @@
+#!/bin/sh
+# Before Zack OS is installed (running from the USB stick), the desktop shows only the
+# installer's icon: no Home, Trash, drives or the USB stick itself. Started at sign-in
+# (/usr/share/mydistro/xdg/autostart/mydistro-live-desktop.desktop); on an installed
+# computer it does nothing.
+[ -d /run/live/medium ] || grep -qw boot=live /proc/cmdline 2>/dev/null || exit 0
+for icon in show-home show-trash show-filesystem show-removable show-device-removable \
+        show-network-removable show-unknown-removable; do
+    xfconf-query -c xfce4-desktop -p "/desktop-icons/file-icons/$icon" -n -t bool -s false 2>/dev/null
+done
+exit 0

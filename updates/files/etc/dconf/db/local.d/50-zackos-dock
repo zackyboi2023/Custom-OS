@@ -9,7 +9,7 @@ hide-mode='none'
 position='bottom'
 alignment='center'
 show-dock-item=false
-dock-items=['thunar.dockitem', 'firefox-esr.dockitem', 'org.gnome.Software.dockitem', 'org.gnome.Calendar.dockitem', 'org.xfce.mousepad.dockitem', 'divider.dockitem', 'xfce4-terminal.dockitem', 'code.dockitem']
-# Your apps | coding apps. Apps you open appear after these while they run, and go when they close (like a Mac)
+dock-items=['thunar.dockitem', 'chromium.dockitem', 'org.gnome.Software.dockitem', 'org.xfce.mousepad.dockitem', 'libreoffice-writer.dockitem', 'libreoffice-calc.dockitem', 'libreoffice-impress.dockitem', 'org.gnome.Calendar.dockitem', 'code.dockitem', 'divider.dockitem', 'trash.dockitem']
+# Your apps | Terminal, Notes and Calendar (and coding apps). Apps you open appear after these while they run, and go when they close (like a Mac)
 pinned-only=false
 current-workspace-only=false

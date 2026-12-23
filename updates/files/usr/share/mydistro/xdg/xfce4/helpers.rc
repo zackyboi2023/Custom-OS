@@ -1,0 +1,4 @@
+# Zack OS: Chromium is the web browser (Firefox stays installed, but hidden).
+# Your own choice in ~/.config/xfce4/helpers.rc always wins.
+WebBrowser=chromium
+TerminalEmulator=xfce4-terminal

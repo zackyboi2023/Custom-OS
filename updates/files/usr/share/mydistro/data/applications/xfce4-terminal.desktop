@@ -1,0 +1,14 @@
+[Desktop Entry]
+# Zack OS keeps the terminal installed but hides it from the Zack OS menu,
+# Spotlight and the dock. Ctrl+Alt+T still opens it. Delete this file to show it again.
+Version=1.0
+Type=Application
+Name=Xfce Terminal
+GenericName=Terminal
+Comment=Terminal emulator
+Exec=xfce4-terminal
+Icon=org.xfce.terminal
+Terminal=false
+StartupNotify=true
+Categories=GTK;System;TerminalEmulator;
+NoDisplay=true

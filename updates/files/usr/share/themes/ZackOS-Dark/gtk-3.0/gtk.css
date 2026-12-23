@@ -97,3 +97,6 @@ decoration { border-radius: 10px 10px 0 0; }
 }
 filechooser placessidebar.sidebar row:selected label, filechooser placessidebar.sidebar row:selected .sidebar-icon,
 .nautilus-window placessidebar.sidebar row:selected label { color: #FFFFFF; }
+
+/* Start button (the Zack OS menu, top left): no padding */
+#applicationsmenu-1 button { padding: 0; margin: 0; border: none; min-width: 0; }

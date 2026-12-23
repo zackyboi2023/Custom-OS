@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Control Center
+Comment=Starts the Control Center hidden, so the switches icon in the top bar opens it straight away
+Exec=/usr/libexec/mydistro/control-center --background
+OnlyShowIn=XFCE;
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications

@@ -1,0 +1,100 @@
+#!/bin/sh
+# System information in the top bar, like the stats in a Mac's menu bar: a small
+# label over the number. The "genmon" add-on runs this every few seconds, once for
+# each item:
+#   topbar-stats disk     how full the main drive is (says SSD or HDD)
+#   topbar-stats gpu      how busy the graphics are: AMD and NVIDIA (with NVIDIA's own
+#                         driver) say so; Intel only says how fast it's running, so
+#                         that's shown as how far between its slowest and fastest
+#                         speeds it is. Graphics that say neither show a dash.
+#   topbar-stats cpu      how busy the processor is
+#   topbar-stats ram      how much memory is in use
+# Clicking one opens Task Manager. To change what shows, see "Top bar and dock" in
+# Control Panel, or the plugin list in
+# /usr/share/mydistro/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml.
+
+FIGURE=" "          # a space as wide as a digit, so the numbers don't wobble
+GAP=" "             # a little room either side, between one item and the next
+
+show() {                 # show LABEL PERCENT TOOLTIP   (PERCENT "-": not known)
+    if [ "$2" = - ]; then
+        printf "<txt><span size='6500' weight='bold' alpha='65%%'>%s</span>\n" "$1"
+        printf "<span size='9000'>%s%s–%s%s</span></txt>" "$GAP" "$FIGURE" "$FIGURE" "$GAP"
+        printf "<tool>%s</tool><txtclick>xfce4-taskmanager</txtclick>\n" "$3"
+        return
+    fi
+    number="$2"                     # always as wide as "100", so nothing shifts
+    [ "$2" -lt 100 ] 2>/dev/null && number="$FIGURE$number"
+    [ "$2" -lt 10 ] 2>/dev/null && number="$FIGURE$number"
+    printf "<txt><span size='6500' weight='bold' alpha='65%%'>%s</span>\n" "$1"
+    printf "<span size='9000' font_features='tnum'>%s%s%%%s</span></txt>" "$GAP" "$number" "$GAP"
+    printf "<tool>%s</tool><txtclick>xfce4-taskmanager</txtclick>\n" "$3"
+}
+
+gigabytes() {            # kilobytes -> "3.8 GB"
+    awk -v k="$1" 'BEGIN { printf "%.1f GB", k / 1048576 }'
+}
+
+case "$1" in
+disk)
+    set -- $(df -Pk / 2>/dev/null | awk 'NR == 2 { sub("%", "", $5); print $3, $2, $5, $1 }')
+    [ -n "$3" ] || { echo "<txt></txt>"; exit 0; }
+    label=SSD
+    drive=$(lsblk -no PKNAME "$4" 2>/dev/null | head -1)
+    [ "$(cat "/sys/block/${drive:-none}/queue/rotational" 2>/dev/null)" = 1 ] && label=HDD
+    show "$label" "$3" "Storage: $(gigabytes "$1") of $(gigabytes "$2") used"
+    ;;
+gpu)
+    # AMD: how busy, straight from the driver
+    for busy in /sys/class/drm/card*/device/gpu_busy_percent; do
+        [ -r "$busy" ] || continue
+        show GPU "$(cat "$busy")" "Graphics: $(cat "$busy")% busy"
+        exit 0
+    done
+    # NVIDIA, with NVIDIA's own driver
+    if command -v nvidia-smi >/dev/null 2>&1; then
+        busy=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null |
+               head -1 | tr -dc 0-9)
+        [ -n "$busy" ] && { show GPU "$busy" "Graphics: $busy% busy"; exit 0; }
+    fi
+    # Intel: how fast it's running, between its slowest and fastest speeds
+    for card in /sys/class/drm/card[0-9]*; do
+        speeds="$card/device/tile0/gt0/freq0"         # newer Intel graphics (xe)
+        if [ -r "$card/gt_act_freq_mhz" ]; then
+            now=$(cat "$card/gt_act_freq_mhz"); low=$(cat "$card/gt_RPn_freq_mhz"); high=$(cat "$card/gt_RP0_freq_mhz")
+        elif [ -r "$speeds/act_freq" ]; then
+            now=$(cat "$speeds/act_freq"); low=$(cat "$speeds/rpn_freq"); high=$(cat "$speeds/rp0_freq")
+        else
+            continue
+        fi
+        [ "${high:-0}" -gt "${low:-0}" ] 2>/dev/null || continue
+        busy=0
+        [ "$now" -gt "$low" ] && busy=$(( ((now - low) * 100 + (high - low) / 2) / (high - low) ))
+        [ "$busy" -gt 100 ] && busy=100
+        show GPU "$busy" "Graphics: running at $now of $high MHz"
+        exit 0
+    done
+    show GPU - "These graphics don't say how busy they are"
+    ;;
+cpu)
+    # Busy time since the last look, from the totals in /proc/stat
+    saved="${XDG_RUNTIME_DIR:-/tmp}/zackos-cpu-$(id -u)"
+    read -r _ user nice system idle wait irq softirq steal _ < /proc/stat
+    idle=$((idle + wait))
+    total=$((user + nice + system + idle + irq + softirq + steal))
+    if read -r was_idle was_total 2>/dev/null < "$saved" && [ $((total - was_total)) -gt 0 ]; then
+        busy=$(( 100 * ((total - was_total) - (idle - was_idle)) / (total - was_total) ))
+    else
+        busy=$(( 100 * (total - idle) / total ))
+    fi
+    echo "$idle $total" > "$saved"
+    show CPU "$busy" "Processor: $busy% busy ($(nproc) cores)"
+    ;;
+ram)
+    set -- $(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { print t, t - a }' /proc/meminfo)
+    show RAM $(( 100 * $2 / $1 )) "Memory: $(gigabytes "$2") of $(gigabytes "$1") used"
+    ;;
+*)
+    echo "<txt></txt>"
+    ;;
+esac

@@ -1,0 +1,13 @@
+#!/bin/sh
+# The Control Center switches icon in the top bar (the "genmon" add-on shows this).
+#   topbar-control-center          what the add-on shows: the icon
+#   topbar-control-center toggle   what clicking runs: opens or closes Control Center
+# Control Center starts hidden at sign-in, so clicking only sends it a quick message
+# (no waiting for it to start). If it isn't running, this starts it.
+if [ "$1" = toggle ]; then
+    gdbus call --session --dest net.zackos.ControlCenter --object-path /net/zackos/ControlCenter \
+        --method org.freedesktop.Application.Activate "{}" >/dev/null 2>&1 ||
+        exec /usr/libexec/mydistro/control-center
+    exit 0
+fi
+echo "<icon>zackos-control-center-symbolic</icon><iconclick>/usr/libexec/mydistro/topbar-control-center toggle</iconclick><tool>Control Center</tool>"

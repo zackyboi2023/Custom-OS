@@ -11,15 +11,15 @@ The rules:
   - widgets go in their numbered order; each takes the first free space it fits,
     reading left to right, top to bottom, so a small one can fill a gap
   - nothing overlaps: every cell belongs to one widget at most
-  - if the grid is taller than the screen, all the widgets shrink together (down
-    to SMALLEST); any that still don't fit are left off, never squeezed
+  - widgets always keep their size (they only grow with Control Panel > Display >
+    Scale): if there isn't room for one, it's left off rather than everything
+    shrinking, and Control Panel says "No room" before you add it
 """
 
 COLUMNS = 2
 CELL_W, CELL_H = 172, 170   # one cell, before shrinking or growing
 GAP = 16                    # between cells, both ways
 MARGIN_LEFT, MARGIN_TOP, MARGIN_BOTTOM = 20, 16, 12
-SMALLEST = 0.6
 
 SPANS = {"small": (1, 1), "medium": (2, 1), "large": (2, 2)}
 KIND = {
@@ -67,11 +67,9 @@ def arrange(order, area, prefer=1.0):
     def tall(n):
         return n * CELL_H + max(n - 1, 0) * GAP
 
-    # As big as asked, but never wider than half the screen or taller than it
+    # The size you chose in Display > Scale; only smaller if one column of two
+    # cells is wider than half the screen. Never shrunk to fit more in.
     zoom = min(prefer, (aw * 0.5 - MARGIN_LEFT) / width)
-    if rows:
-        zoom = min(zoom, height / tall(rows))
-    zoom = max(zoom, SMALLEST)
     fit_rows = rows
     while fit_rows and tall(fit_rows) * zoom > height + 0.5:
         fit_rows -= 1                         # rows below this are left off

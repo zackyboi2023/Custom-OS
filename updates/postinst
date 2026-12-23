@@ -60,9 +60,37 @@ dpkg-divert --package mydistro-desktop --rename --quiet \
     --divert /usr/share/mydistro/timeshift-gtk.desktop.hidden \
     --add /usr/share/applications/timeshift-gtk.desktop
 
+# Chromium is the Zack OS browser (Firefox stays installed, but hidden). Debian would
+# pick Firefox for "the browser", so point it at Chromium, unless someone already
+# chose one by hand (then Debian's choice is in "manual" mode and stays as it is).
+if [ -x /usr/bin/chromium ]; then
+    for zackos_name in x-www-browser gnome-www-browser; do
+        if update-alternatives --query "$zackos_name" 2>/dev/null | grep -q '^Status: auto' &&
+           update-alternatives --list "$zackos_name" 2>/dev/null | grep -qx /usr/bin/chromium; then
+            update-alternatives --set "$zackos_name" /usr/bin/chromium >/dev/null 2>&1 || true
+        fi
+    done
+fi
+
 # Settings defaults kept in dconf (like the dock's) only apply once compiled
 if command -v dconf >/dev/null; then
     dconf update || true
+    # Plank moves itself up a dock's height whenever dconf is updated under it,
+    # so restart any open dock. The note tells its watchdog
+    # (/usr/libexec/mydistro/dock) that this isn't a crash.
+    for pid in $(pgrep -x plank 2>/dev/null); do
+        uid=$(stat -c %u "/proc/$pid" 2>/dev/null) || continue
+        # Dock changes in this update (see /usr/libexec/mydistro/dock-sections), as that
+        # person, in their own session, before the dock comes back
+        user=$(id -nu "$uid" 2>/dev/null) || continue
+        bus=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep '^DBUS_SESSION_BUS_ADDRESS=' | head -1)
+        home=$(getent passwd "$user" | cut -d: -f6)
+        [ -n "$bus" ] && runuser -u "$user" -- env "$bus" HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
+            /usr/libexec/mydistro/dock-sections setup >/dev/null 2>&1 || true
+        [ -d "/run/user/$uid" ] && touch "/run/user/$uid/zackos-dock-restart" \
+            && chown "$uid" "/run/user/$uid/zackos-dock-restart" 2>/dev/null
+        kill -HUP "$pid" 2>/dev/null || true
+    done
 fi
 
 # Flathub apps: let them read the Mac look for newer apps (~/.config/gtk-4.0/gtk.css)

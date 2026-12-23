@@ -8,6 +8,7 @@ import time
 from gi.repository import GLib, Gtk
 
 import system
+import look
 from widgets import card, label, row
 
 INDEX = "/var/lib/mydistro/restore-points.json"
@@ -104,6 +105,7 @@ class RestoreSection(Gtk.Box):
         dialog = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True,
                                    message_type=Gtk.MessageType.WARNING,
                                    text=f"Go back to {when}?")
+        look.style_dialog(dialog)
         dialog.format_secondary_text(
             "The system goes back to how it was then, and the computer restarts straight away. "
             "Save your work first.\n\nYour files aren't affected, but apps and settings changes "

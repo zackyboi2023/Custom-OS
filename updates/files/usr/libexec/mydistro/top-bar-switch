@@ -1,0 +1,111 @@
+#!/usr/bin/python3
+"""Once, before the desktop starts (from /etc/X11/Xsession.d/62mydistro-look): adds
+0.5.2's top bar items to a top bar from before, keeping everything else as it is:
+the system information (SSD, GPU, CPU, RAM) before the status icons, and the
+Control Center switches before the clock. New accounts get them from the defaults
+(/usr/share/mydistro/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml)."""
+import os
+import subprocess
+import xml.etree.ElementTree as ET
+
+conf = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+mark = os.path.join(conf, "mydistro", "top-bar-v2")
+panel = os.path.join(conf, "xfce4", "xfconf", "xfce-perchannel-xml", "xfce4-panel.xml")
+rc_folder = os.path.join(conf, "xfce4", "panel")
+
+STATS = [("/usr/libexec/mydistro/topbar-stats disk", 60000, "Noto Sans 9"),
+         ("/usr/libexec/mydistro/topbar-stats gpu", 2000, "Noto Sans 9"),
+         ("/usr/libexec/mydistro/topbar-stats cpu", 2000, "Noto Sans 9"),
+         ("/usr/libexec/mydistro/topbar-stats ram", 3000, "Noto Sans 9")]
+CONTROL_CENTER = ("/usr/libexec/mydistro/topbar-control-center", 3600000, "Noto Sans 10")
+
+
+def done():
+    os.makedirs(os.path.dirname(mark), exist_ok=True)
+    open(mark, "w").close()
+
+
+def child(parent, name):
+    for item in parent.findall("property"):
+        if item.get("name") == name:
+            return item
+    return None
+
+
+def add_genmon(plugins, number, command, period, font):
+    plugin = ET.SubElement(plugins, "property", name=f"plugin-{number}", type="string", value="genmon")
+    for name, kind, value in (("command", "string", command), ("use-label", "bool", "false"),
+                              ("text", "string", ""), ("update-period", "int", str(period)),
+                              ("font", "string", font)):
+        ET.SubElement(plugin, "property", name=name, type=kind, value=value)
+    # Older versions of the add-on read a small file instead of the settings above
+    os.makedirs(rc_folder, exist_ok=True)
+    with open(os.path.join(rc_folder, f"genmon-{number}.rc"), "w") as file:
+        file.write(f"Command={command}\nUseLabel=0\nText=\nUpdatePeriod={period}\nFont={font}\n")
+
+
+def main():
+    if os.path.exists(mark):
+        return
+    if not os.path.exists(panel):
+        return done()
+    tree = ET.parse(panel)
+    root = tree.getroot()
+    plugins = child(root, "plugins")
+    panels = child(root, "panels")
+    top = child(panels, "panel-1") if panels is not None else None
+    ids = child(top, "plugin-ids") if top is not None else None
+    if plugins is None or ids is None:
+        return done()
+    kinds = {}
+    for plugin in plugins.findall("property"):
+        try:
+            number = int(plugin.get("name", "").split("-")[1])
+        except (IndexError, ValueError):
+            continue
+        kinds[number] = plugin.get("value")
+        command = child(plugin, "command")
+        if command is not None and "topbar-stats" in (command.get("value") or ""):
+            return done()                    # already has them
+
+    # Numbers for the new items: 11 to 15 like new accounts, unless already taken
+    taken = set(kinds)
+    wanted = []
+    number = 11
+    while len(wanted) < len(STATS) + 1:
+        if number not in taken:
+            wanted.append(number)
+        number += 1
+    stats, control = wanted[:-1], wanted[-1]
+
+    order = [int(value.get("value")) for value in ids.findall("value")]
+
+    def before(kind_names):
+        for spot, number in enumerate(order):
+            if kinds.get(number) in kind_names:
+                return spot
+        return len(order)
+    spot = before(("systray", "pulseaudio", "power-manager-plugin", "notification-plugin", "clock"))
+    order[spot:spot] = stats
+    spot = before(("clock",))
+    order[spot:spot] = [control]
+    for value in list(ids):
+        ids.remove(value)
+    for number in order:
+        ET.SubElement(ids, "value", type="int", value=str(number))
+    for number, (command, period, font) in zip(stats, STATS):
+        add_genmon(plugins, number, command, period, font)
+    add_genmon(plugins, control, *CONTROL_CENTER)
+
+    # A settings service left over from the last session would write the old bar back
+    subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "xfconfd"], capture_output=True)
+    os.replace(panel, panel + ".before-0.5.2")            # a copy, just in case
+    ET.indent(tree)
+    tree.write(panel, encoding="UTF-8", xml_declaration=True)
+    done()
+
+
+try:
+    main()
+except Exception:                       # never stop the desktop from starting
+    pass

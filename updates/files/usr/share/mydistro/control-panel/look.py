@@ -18,6 +18,9 @@ import cairo
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 ACCENT = "#2F7BFF"
+# Everyone's picture until they choose one: the same in Light and Dark
+DEFAULT_PICTURE = "/usr/share/mydistro/avatars/default.png"
+PICTURES = "/usr/share/mydistro/avatars"          # the built-in ones to pick from
 FONT = '"Inter", "Noto Sans", sans-serif'
 
 LIGHT = dict(window="rgba(244, 246, 251, 0.86)", side="rgba(255, 255, 255, 0.55)",
@@ -60,15 +63,15 @@ GROUPS = [["home"], ["wifi", "network"], ["display", "widgets", "personalise", "
 
 CSS = """
 /* The window: frosted glass with no title bar */
-window.cp-window, window.cp-window.csd, window.cp-window.solid-csd {
+.cp-window, .cp-window.csd, .cp-window.solid-csd {
     background-color: {window}; color: {text}; font-family: {font};
 }
-window.cp-window decoration { border-radius: 22px; box-shadow: none; margin: 0; border: none; }
+.cp-window decoration { border-radius: 22px; box-shadow: none; margin: 0; border: none; }
 .cp-no-titlebar { min-height: 0; padding: 0; margin: 0; background: none; border: none; box-shadow: none; }
-window.cp-window label { color: {text}; text-shadow: none; }
-window.cp-window .dim-label, window.cp-window .dim-label label { color: {dim}; opacity: 1; }
-window.cp-window scrolledwindow, window.cp-window viewport, window.cp-window stack,
-window.cp-window list, window.cp-window flowbox, window.cp-window flowboxchild {
+.cp-window label { color: {text}; text-shadow: none; }
+.cp-window .dim-label, .cp-window .dim-label label { color: {dim}; opacity: 1; }
+.cp-window scrolledwindow, .cp-window viewport, .cp-window stack,
+.cp-window list, .cp-window flowbox, .cp-window flowboxchild {
     background-color: transparent; background-image: none; border: none;
 }
 
@@ -83,7 +86,7 @@ button.cp-light label { color: transparent; font-size: 9px; font-weight: bold; m
 button.cp-close { background-color: #FF5F57; }
 button.cp-minimise { background-color: #FEBC2E; }
 button.cp-zoom { background-color: #28C840; }
-window.cp-window:backdrop button.cp-light { background-color: {idle_light}; border-color: transparent; }
+.cp-window:backdrop button.cp-light { background-color: {idle_light}; border-color: transparent; }
 
 /* The floating sidebar */
 .cp-sidebar {
@@ -107,11 +110,11 @@ window.cp-window:backdrop button.cp-light { background-color: {idle_light}; bord
 {chips}
 
 /* Search box */
-window.cp-window entry {
+.cp-window entry {
     border-radius: 9px; background-color: {field}; background-image: none;
     border: none; box-shadow: none; color: {text}; min-height: 30px;
 }
-window.cp-window entry image { color: {dim}; }
+.cp-window entry image { color: {dim}; }
 
 /* Toolbar: back / forward and the page's name */
 .cp-toolbar { min-height: 52px; padding: 0 18px; }
@@ -129,7 +132,7 @@ button.cp-nav:disabled image { color: {off}; }
 .cp-heading    { font-size: 1.15em; font-weight: 600; }
 .cp-subheading { font-weight: 700; font-size: 0.95em; margin: 10px 0 0 4px; }
 .cp-strong     { font-weight: bold; }
-.cp-card, .cp-group, window.cp-window button.cp-tile {
+.cp-card, .cp-group, .cp-window button.cp-tile {
     background-color: {card}; background-image: none; border-radius: 14px;
     border: 1px solid {edge}; box-shadow: none;
 }
@@ -139,63 +142,87 @@ button.cp-nav:disabled image { color: {off}; }
     border-bottom: 1px solid {line}; margin: 0 0 0 16px; padding-left: 0;
 }
 .cp-group .cp-card:last-child { border-bottom: none; }
-window.cp-window button.cp-tile { padding: 12px 14px; color: {text}; }
-window.cp-window button.cp-tile:hover { background-color: {card_hover}; }
+.cp-window button.cp-tile { padding: 12px 14px; color: {text}; }
+.cp-window button.cp-tile:hover { background-color: {card_hover}; }
 .cp-tile:focus { box-shadow: inset 0 0 0 2px {accent}; }
 
 /* Buttons, switches and lists */
-window.cp-window button:not(.cp-tile):not(.cp-light):not(.cp-nav):not(.cp-account):not(.flat) {
+.cp-window button:not(.cp-tile):not(.cp-light):not(.cp-nav):not(.cp-account):not(.flat):not(.suggested-action):not(.destructive-action):not(.cp-picture-choice) {
     border-radius: 8px; background-color: {button}; background-image: none;
     border: 1px solid {button_edge}; box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
     color: {text}; padding: 4px 12px;
 }
-window.cp-window button:not(.cp-tile):not(.cp-light):not(.cp-nav):not(.cp-account):not(.flat):hover {
+.cp-window button:not(.cp-tile):not(.cp-light):not(.cp-nav):not(.cp-account):not(.flat):not(.suggested-action):not(.destructive-action):not(.cp-picture-choice):hover {
     background-color: {button_hover};
 }
-window.cp-window button label { color: inherit; }
-window.cp-window button.suggested-action { background-color: {accent}; color: #FFFFFF; border-color: {accent}; }
-window.cp-window button.destructive-action { background-color: #E5484D; color: #FFFFFF; border-color: #E5484D; }
-window.cp-window combobox button { padding: 4px 10px; }
-window.cp-window button.flat:not(.cp-tile):not(.cp-account), window.cp-window button.cp-link {
+.cp-window button label { color: inherit; }
+.cp-window button.suggested-action { background-color: {accent}; color: #FFFFFF; border-color: {accent}; }
+.cp-window button.destructive-action { background-color: #E5484D; color: #FFFFFF; border-color: #E5484D; }
+.cp-window combobox button { padding: 4px 10px; }
+.cp-window button.flat:not(.cp-tile):not(.cp-account), .cp-window button.cp-link {
     background-color: transparent; background-image: none; border: none; box-shadow: none;
     border-radius: 8px; color: {accent};
 }
-window.cp-window button.cp-link label { color: {accent}; }
-window.cp-window button.flat:not(.cp-tile):not(.cp-account):hover, window.cp-window button.cp-link:hover {
+.cp-window button.cp-link label { color: {accent}; }
+.cp-window button.flat:not(.cp-tile):not(.cp-account):hover, .cp-window button.cp-link:hover {
     background-color: {row_hover};
 }
 
-window.cp-window switch {
+.cp-window switch {
     border-radius: 13px; background-color: {off}; background-image: none;
     border: none; box-shadow: none; min-width: 42px; min-height: 24px; padding: 0;
     color: transparent; font-size: 0;
 }
-window.cp-window switch:checked { background-color: {accent}; }
-window.cp-window switch slider {
+.cp-window switch:checked { background-color: {accent}; }
+.cp-window switch slider {
     border-radius: 50%; min-width: 20px; min-height: 20px; margin: 2px;
     background-color: #FFFFFF; background-image: none; border: none;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
-window.cp-window switch image { color: transparent; }
+.cp-window switch image { color: transparent; }
 
-window.cp-window progressbar trough, window.cp-window levelbar trough {
+.cp-window progressbar trough, .cp-window levelbar trough {
     border-radius: 6px; background-color: {off}; background-image: none; border: none; min-height: 8px;
 }
-window.cp-window progressbar progress, window.cp-window levelbar block.filled {
+.cp-window progressbar progress, .cp-window levelbar block.filled {
     border-radius: 6px; background-color: {accent}; background-image: none; border: none; min-height: 8px;
 }
-window.cp-window .linked > button:checked { background-color: {accent}; color: #FFFFFF; }
-window.cp-window scrollbar { background-color: transparent; border: none; }
+.cp-window .linked > button:checked { background-color: {accent}; color: #FFFFFF; }
+.cp-window scrollbar { background-color: transparent; border: none; }
+
+/* Pop-ups (dialogs) in the same glass, with a red close light and a title */
+.cp-dialog decoration { border-radius: 16px; box-shadow: none; margin: 0; border: none; }
+.cp-dialog-bar { min-height: 38px; padding: 0 12px; background-color: {window};
+    border-radius: 16px 16px 0 0; }
+.cp-window button.suggested-action:disabled { opacity: 0.45; }
+.cp-dialog filechooser actionbar, .cp-dialog filechooser actionbar > revealer > box,
+.cp-dialog .dialog-action-box, .cp-dialog .dialog-action-area {
+    background: none; border: none; box-shadow: none;
+}
+.cp-dialog-title { font-weight: 700; }
+.cp-dialog .dialog-action-area, .cp-dialog buttonbox { margin: 0 14px 14px; }
+.cp-dialog messagedialog .titlebar, .cp-dialog .message-area { padding: 6px 20px 4px; }
+.cp-dialog label.title { font-weight: 700; font-size: 1.1em; }
+.cp-dialog radiobutton radio, .cp-dialog checkbutton check { border-radius: 50%; }
+.cp-dialog checkbutton check { border-radius: 5px; }
+.cp-dialog radiobutton radio:checked, .cp-dialog checkbutton check:checked {
+    background-color: {accent}; background-image: none; border-color: {accent}; color: #FFFFFF;
+}
+.cp-window button.cp-picture-choice { border-radius: 50%; padding: 3px; background: none;
+    border: 3px solid transparent; box-shadow: none; }
+.cp-window button.cp-picture-choice:hover { border-color: alpha({accent}, 0.4); }
+.cp-window flowboxchild:hover, .cp-window flowboxchild:selected { background: none; }
+.cp-window button.cp-picture-choice.chosen { border-color: {accent}; }
 
 /* Widgets page: the position numbers, size labels and small buttons */
 .cp-number {
     background-color: {accent}; color: #FFFFFF; border-radius: 11px; min-width: 22px; min-height: 22px;
     font-weight: 700; font-size: 0.9em;
 }
-window.cp-window label.cp-number { color: #FFFFFF; }
+.cp-window label.cp-number { color: #FFFFFF; }
 .cp-size { background-color: {field}; border-radius: 8px; padding: 2px 8px; font-size: 0.85em; color: {dim}; }
-window.cp-window button.cp-small-button { padding: 4px 6px; min-width: 0; min-height: 0; }
-window.cp-window scrollbar slider { border-radius: 8px; background-color: {off}; min-width: 6px; }
+.cp-window button.cp-small-button { padding: 4px 6px; min-width: 0; min-height: 0; }
+.cp-window scrollbar slider { border-radius: 8px; background-color: {off}; min-width: 6px; }
 """
 
 
@@ -302,29 +329,63 @@ def real_name():
     return name or GLib.get_user_name()
 
 
+def account_icon():
+    """The picture AccountsService has for you (what the login screen shows)."""
+    try:
+        from gi.repository import Gio
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        path = bus.call_sync("org.freedesktop.Accounts", "/org/freedesktop/Accounts",
+                             "org.freedesktop.Accounts", "FindUserByName",
+                             GLib.Variant("(s)", (GLib.get_user_name(),)), None, 0, 2000, None)[0]
+        icon = bus.call_sync("org.freedesktop.Accounts", path, "org.freedesktop.DBus.Properties", "Get",
+                             GLib.Variant("(ss)", ("org.freedesktop.Accounts.User", "IconFile")),
+                             None, 0, 2000, None)[0]
+        return icon
+    except Exception:
+        return ""
+
+
 def picture_file():
-    for path in (f"/var/lib/AccountsService/icons/{GLib.get_user_name()}", os.path.expanduser("~/.face")):
+    for path in (account_icon(), f"/var/lib/AccountsService/icons/{GLib.get_user_name()}",
+                 os.path.expanduser("~/.face")):
         if os.path.isfile(path) and os.access(path, os.R_OK):
             return path
     return None
 
 
+_AVATARS = []           # every picture of you on screen, to redraw when it changes
+
+
+def refresh_avatars():
+    """Call after your picture changes (only when you choose a new one)."""
+    for load in list(_AVATARS):
+        load()
+
+
 def avatar(size=34):
-    """The account picture in a circle, or the first letter of your name."""
+    """The account picture in a circle (the Zack OS default until one is chosen)."""
     area = Gtk.DrawingArea(valign=Gtk.Align.CENTER)
     area.set_size_request(size, size)
-    picture = None
-    path = picture_file()
-    if path:
-        try:
-            picture = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size * 2, size * 2, False)
-        except GLib.Error:
-            picture = None
+    state = {"picture": None}
+
+    def load():
+        state["picture"] = None
+        path = picture_file() or (DEFAULT_PICTURE if os.path.isfile(DEFAULT_PICTURE) else None)
+        if path:
+            try:
+                state["picture"] = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size * 2, size * 2, False)
+            except GLib.Error:
+                pass
+        area.queue_draw()
+    load()
+    _AVATARS.append(load)
+    area.connect("destroy", lambda _a: _AVATARS.remove(load) if load in _AVATARS else None)
     letter = (real_name()[:1] or "?").upper()
 
     def draw(_area, cr):
         cr.arc(size / 2, size / 2, size / 2, 0, 6.2832)
         cr.clip()
+        picture = state["picture"]
         if picture:
             cr.scale(0.5, 0.5)
             Gdk.cairo_set_source_pixbuf(cr, picture, 0, 0)
@@ -407,3 +468,35 @@ def group_cards(box):
             group.pack_start(card, False, False, 0)
         box.pack_start(group, False, False, 0)
         box.reorder_child(group, position)
+
+
+def style_dialog(dialog, title=""):
+    """Gives a pop-up Control Panel's look: the glass, its buttons and switches, and
+    a top strip with the red close light and the title (drag it to move)."""
+    for name in ("cp-window", "cp-dialog"):
+        dialog.get_style_context().add_class(name)
+    if title:
+        dialog.set_title(title)
+    bar = Gtk.Box()
+    bar.get_style_context().add_class("cp-dialog-bar")
+    close = Gtk.Button(can_focus=False, valign=Gtk.Align.CENTER)
+    close.add(Gtk.Label(label="\u00d7"))
+    for name in ("cp-light", "cp-close"):
+        close.get_style_context().add_class(name)
+    close.connect("clicked", lambda _b: dialog.response(Gtk.ResponseType.CANCEL)
+                  if isinstance(dialog, Gtk.Dialog) else dialog.close())
+    lights = Gtk.Box(valign=Gtk.Align.CENTER)
+    lights.get_style_context().add_class("cp-lights")
+    lights.pack_start(close, False, False, 0)
+    bar.pack_start(lights, False, False, 0)
+    name = Gtk.Label(label=title or "", hexpand=True)
+    name.get_style_context().add_class("cp-dialog-title")
+    bar.set_center_widget(name)
+    if isinstance(dialog, Gtk.Dialog):
+        area = dialog.get_action_area()           # room around Cancel / OK
+        for side in ("start", "end", "bottom"):
+            getattr(area, f"set_margin_{side}")(14)
+        area.set_spacing(8)
+    dialog.set_titlebar(draggable(bar, dialog))
+    dialog.get_titlebar().show_all()
+    return dialog

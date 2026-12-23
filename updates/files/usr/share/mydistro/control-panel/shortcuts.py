@@ -10,6 +10,7 @@ import subprocess
 
 from gi.repository import GLib, Gtk
 
+import look
 from widgets import card, label, row
 
 CONF = os.path.join(GLib.get_home_dir(), ".config/mydistro")
@@ -107,6 +108,7 @@ class AppsSettings(Gtk.Box):
                                    message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
                                    text=f"Remove {len(icons)} app icon{'s' if len(icons) != 1 else ''} "
                                         "from the desktop?")
+        look.style_dialog(dialog)
         dialog.format_secondary_text("The apps stay installed, in Spotlight and the dock.")
         dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
         dialog.add_button("Remove", Gtk.ResponseType.OK).get_style_context().add_class("destructive-action")

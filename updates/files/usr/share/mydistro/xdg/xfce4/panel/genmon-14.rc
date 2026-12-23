@@ -1,0 +1,5 @@
+Command=/usr/libexec/mydistro/topbar-stats ram
+UseLabel=0
+Text=
+UpdatePeriod=3000
+Font=Noto Sans 9

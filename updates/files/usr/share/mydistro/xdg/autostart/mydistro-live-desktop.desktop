@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Live desktop
+Comment=Before Zack OS is installed, the desktop shows only the installer's icon
+Exec=/usr/libexec/mydistro/live-desktop
+OnlyShowIn=XFCE;
+NoDisplay=true

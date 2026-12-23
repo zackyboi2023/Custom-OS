@@ -1,0 +1,15 @@
+[Desktop Entry]
+# Xfce's "Terminal Emulator" shortcut opens the terminal, so it's hidden with it
+# (see xfce4-terminal.desktop)
+Version=1.0
+Type=Application
+Name=Terminal Emulator
+Comment=Use the command line
+Exec=exo-open --launch TerminalEmulator
+Icon=org.xfce.terminalemulator
+StartupNotify=true
+Terminal=false
+Categories=Utility;X-XFCE;X-Xfce-Toplevel;
+OnlyShowIn=XFCE;
+X-AppStream-Ignore=True
+NoDisplay=true

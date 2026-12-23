@@ -1,0 +1,10 @@
+[Desktop Entry]
+# Hidden with the terminal (see xfce4-terminal.desktop)
+Version=1.0
+Type=Application
+Name=Xfce Terminal Settings
+Exec=xfce4-terminal --preferences
+Icon=org.xfce.terminal-settings
+Terminal=false
+Categories=Settings;X-XFCE-SettingsDialog;X-XFCE-PersonalSettings;
+NoDisplay=true

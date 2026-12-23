@@ -26,7 +26,28 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("LightDM", "1")
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, LightDM  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, LightDM  # noqa: E402
+
+
+def sign_in_kind(name):
+    """How this person signs in: "password", "pin" (numbers only) or "none". Set in
+    Control Panel > Accounts; read from AccountsService."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        path = bus.call_sync("org.freedesktop.Accounts", "/org/freedesktop/Accounts", "org.freedesktop.Accounts",
+                             "FindUserByName", GLib.Variant("(s)", (name,)), None, Gio.DBusCallFlags.NONE,
+                             3000, None)[0]
+        found = bus.call_sync("org.freedesktop.Accounts", path, "org.freedesktop.DBus.Properties", "GetAll",
+                              GLib.Variant("(s)", ("org.freedesktop.Accounts.User",)), None,
+                              Gio.DBusCallFlags.NONE, 3000, None)[0]
+    except GLib.Error:
+        return "password"
+    if found.get("PasswordMode") == 2:
+        return "none"
+    return "pin" if found.get("PasswordHint") == "PIN" else "password"
+
+
+HINTS = {"password": "Enter Password", "pin": "Enter PIN", "none": "Press Enter to sign in"}
 
 WALLPAPER = "/usr/share/backgrounds/mydistro/zackos-light.jpg"
 SOUND = "/usr/share/sounds/mydistro/startup.wav"
@@ -142,7 +163,8 @@ def battery():
 
 
 class Avatar(Gtk.DrawingArea):
-    """A round picture of the person, or their first letter on a colourful circle."""
+    """A round picture of the person: theirs, or the Zack OS default (their first
+    letter only if even that is missing)."""
 
     def __init__(self, size):
         super().__init__()
@@ -155,6 +177,9 @@ class Avatar(Gtk.DrawingArea):
         self.letter = (user.get_real_name() or user.get_name() or "?")[:1].upper()
         self.picture = None
         image = user.get_image()
+        if not (image and os.path.exists(image)):
+            # The Zack OS default, the same everywhere and in Light and Dark
+            image = "/usr/share/mydistro/avatars/default.png"
         if image and os.path.exists(image):
             try:
                 self.picture = cover(GdkPixbuf.Pixbuf.new_from_file(image), self.size, self.size)
@@ -452,6 +477,10 @@ class LoginScreen(Gtk.Window):
         if self.greeter.get_in_authentication():
             self.greeter.cancel_authentication()
         self.prompt_ready, self.waiting = False, None
+        self.ready, self.kind = False, sign_in_kind(name)
+        self.hint.set_text(HINTS[self.kind])
+        self.password.set_input_purpose(Gtk.InputPurpose.PIN if self.kind == "pin" else Gtk.InputPurpose.PASSWORD)
+        self.password.set_max_length(8 if self.kind == "pin" else 0)
         self.greeter.authenticate(name)
 
     # LightDM asks for the password, says something, or says whether it worked
@@ -470,6 +499,15 @@ class LoginScreen(Gtk.Window):
         self.say(text)
 
     def on_done(self, greeter):
+        if greeter.get_is_authenticated() and not getattr(self, "submitted", False):
+            # No password: wait for Enter or the arrow, so it never signs in (or
+            # unlocks) by itself
+            self.ready = True
+            self.hint.set_text(HINTS["none"])
+            self.password.set_sensitive(True)
+            self.password.grab_focus()
+            return
+        self.submitted = False
         if greeter.get_is_authenticated():
             self.say("")
             sessions = [s.get_key() for s in LightDM.get_sessions()]
@@ -484,13 +522,18 @@ class LoginScreen(Gtk.Window):
         self.password.set_text("")
         self.password.set_sensitive(True)
         self.password.set_visibility(False)
-        self.hint.set_text("Enter Password")
+        self.hint.set_text(HINTS.get(getattr(self, "kind", "password"), "Enter Password"))
         self.password.grab_focus()
-        self.say("Wrong password. Try again.")
+        self.say("Wrong PIN. Try again." if getattr(self, "kind", "") == "pin" else "Wrong password. Try again.")
         self.shake()
         self.start_authentication(self.user.get_name() if self.user else self.username.get_text().strip())
 
     def submit(self):
+        self.submitted = True
+        if getattr(self, "ready", False):            # no password: already let in
+            self.ready = False
+            self.on_done(self.greeter)
+            return
         password = self.password.get_text()
         if not self.user:
             name = self.username.get_text().strip()

@@ -1,1 +1,1 @@
-Mac look for every app, 12 widgets on a 2-cell grid, Mac-style Control Panel, Zack OS menu, Display settings and dock sections
+Control Center, system information in the top bar, Chromium and LibreOffice on the dock, profile pictures, PIN sign-in

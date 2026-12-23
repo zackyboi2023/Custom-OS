@@ -1,0 +1,5 @@
+Command=/usr/libexec/mydistro/topbar-control-center
+UseLabel=0
+Text=
+UpdatePeriod=3600000
+Font=Noto Sans 10

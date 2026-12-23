@@ -1,0 +1,17 @@
+[Desktop Entry]
+# Zack OS keeps Firefox installed (links still open in it) but hides it from the
+# Zack OS menu, Spotlight, the dock and new-app desktop icons. Delete this file
+# to show it again.
+Version=1.0
+Type=Application
+Name=Firefox ESR
+GenericName=Web Browser
+Comment=Browse the World Wide Web
+Exec=firefox-esr %u
+Icon=firefox-esr
+Terminal=false
+StartupNotify=true
+StartupWMClass=firefox-esr
+MimeType=text/html;text/xml;application/xhtml+xml;application/vnd.mozilla.xul+xml;text/mml;x-scheme-handler/http;x-scheme-handler/https;
+Categories=Network;WebBrowser;
+NoDisplay=true

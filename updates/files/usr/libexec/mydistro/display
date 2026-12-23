@@ -4,13 +4,18 @@
   display status            what Control Panel shows (as JSON)
   display resolution WxH    change the screen's resolution, e.g. 1366x768
   display scale PERCENT     make everything bigger: 100, 125, 150, 175 or 200
-  display apply             at sign-in (from appearance): puts the chosen resolution back
+  display apply             at sign-in (from appearance): puts the chosen resolution back,
+                            and sets the screen turn-off defaults the first time
+  display screen-off WHEN MINUTES
+                            turn the screen off after this many minutes of no use (0 =
+                            never); WHEN is "plugged-in", "battery" or "both"
 
 Scale grows the text (so apps and menus grow with it), the top bar, the dock,
 the pointer and the desktop widgets, and takes effect straight away. It's kept in
 the normal Xfce settings. The resolution is kept in ~/.config/mydistro/display
 and only for the screen it was chosen on, so a different screen starts normally.
 """
+import glob
 import json
 import os
 import re
@@ -140,8 +145,85 @@ def set_scale(percent):
     return 0
 
 
+# --- Turning the screen off when it isn't being used (Xfce's power manager) ---
+LAPTOP_CHASSIS = {8, 9, 10, 14, 30, 31, 32}
+POWER = "xfce4-power-manager"
+SCREEN_OFF_CHOICES = [0, 1, 2, 5, 10, 15, 30, 60]          # minutes; 0 = never
+LAPTOP_DEFAULTS = {"battery": 5, "plugged-in": 15}
+
+
+def is_laptop():
+    try:
+        with open("/sys/class/dmi/id/chassis_type") as file:
+            if int(file.read().strip()) in LAPTOP_CHASSIS:
+                return True
+    except (OSError, ValueError):
+        pass
+    for supply in glob.glob("/sys/class/power_supply/*"):
+        try:
+            with open(f"{supply}/type") as file:
+                if file.read().strip() != "Battery":
+                    continue
+            with open(f"{supply}/scope") as file:
+                if file.read().strip() == "Device":
+                    continue
+        except OSError:
+            pass
+        return True
+    return os.path.isdir("/proc/acpi/button/lid")
+
+
+def screen_off_now():
+    """Minutes before the screen turns off, plugged in and on battery (0 = never)."""
+    result = {}
+    for when, suffix in (("plugged-in", "ac"), ("battery", "battery")):
+        value = xfconf_get(POWER, f"/xfce4-power-manager/dpms-on-{suffix}-off")
+        enabled = xfconf_get(POWER, "/xfce4-power-manager/dpms-enabled") != "false"
+        try:
+            result[when] = int(value) if enabled else 0
+        except ValueError:
+            result[when] = 0 if not is_laptop() else LAPTOP_DEFAULTS[when]
+    return result
+
+
+def set_screen_off(when, minutes):
+    targets = ["plugged-in", "battery"] if when == "both" else [when]
+    for target in targets:
+        suffix = "ac" if target == "plugged-in" else "battery"
+        # Blank, then switch the screen off, at the same time; 0 = never
+        xfconf_set(POWER, f"/xfce4-power-manager/blank-on-{suffix}", "int", minutes)
+        xfconf_set(POWER, f"/xfce4-power-manager/dpms-on-{suffix}-sleep", "uint", minutes)
+        xfconf_set(POWER, f"/xfce4-power-manager/dpms-on-{suffix}-off", "uint", minutes)
+    now = screen_off_now()
+    for target in targets:
+        now[target] = minutes
+    xfconf_set(POWER, "/xfce4-power-manager/dpms-enabled", "bool", "true" if any(now.values()) else "false")
+    data = load()
+    data["screen-off-chosen"] = True
+    save(data)
+    return 0
+
+
+def screen_off_defaults():
+    """The first time: a desktop PC never turns its screen off by itself; a laptop
+    does after 5 minutes on battery and 15 plugged in. Your own choice always stays."""
+    data = load()
+    if data.get("screen-off-chosen") or data.get("screen-off-defaults"):
+        return
+    if is_laptop():
+        for when, minutes in LAPTOP_DEFAULTS.items():
+            set_screen_off(when, minutes)
+    else:
+        set_screen_off("both", 0)
+    data = load()
+    data["screen-off-chosen"] = False
+    data["screen-off-defaults"] = True
+    save(data)
+
+
 def apply():
     """At sign-in: put the chosen resolution back, if it's the same screen."""
+    screen_off_defaults()
     chosen = load().get("resolution")
     if not chosen:
         return 0
@@ -156,7 +238,9 @@ def main(args):
     if args[:1] == ["status"]:
         output, modes, current, preferred = screen()
         print(json.dumps({"output": output, "resolutions": modes, "current": current,
-                          "recommended": preferred, "scale": scale_now(), "scales": SCALES}))
+                          "recommended": preferred, "scale": scale_now(), "scales": SCALES,
+                          "laptop": is_laptop(), "screen_off": screen_off_now(),
+                          "screen_off_choices": SCREEN_OFF_CHOICES}))
         return 0
     if args[:1] == ["resolution"] and len(args) == 2:
         return set_resolution(args[1])
@@ -164,6 +248,9 @@ def main(args):
         return set_scale(int(args[1]))
     if args[:1] == ["apply"]:
         return apply()
+    if args[:1] == ["screen-off"] and len(args) == 3 and args[1] in ("plugged-in", "battery", "both") \
+            and args[2].isdigit():
+        return set_screen_off(args[1], int(args[2]))
     print(__doc__)
     return 2
 
