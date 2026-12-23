@@ -78,9 +78,15 @@ def appearance_card():
     box.pack_start(row(words("Startup sound", "Plays once when the login screen first appears after "
                                               "switching on."), sound), False, False, 0)
 
+    moving = Gtk.Switch(active=not os.path.exists(os.path.join(CONF, "no-animations")), valign=Gtk.Align.CENTER)
+    moving.connect("notify::active", animations_changed)
+    animations = row(words("Animations", "Windows spring open, pour into the dock when minimised and "
+                                         "shrink away when closed, like a Mac."), moving)
+    box.pack_start(animations, False, False, 0)
     simple = Gtk.Switch(active=os.path.exists(os.path.join(CONF, "reduce-effects")), valign=Gtk.Align.CENTER)
-    simple.connect("notify::active", effects_changed)
-    box.pack_start(row(words("Reduce effects", "Turns off frosted glass and rounded corners. "
+    simple.connect("notify::active", effects_changed, animations)
+    animations.set_sensitive(not simple.get_active())     # they need the effects on
+    box.pack_start(row(words("Reduce effects", "Turns off frosted glass and animations. "
                                                "Try this if the computer feels slow."), simple), False, False, 0)
     return card(box)
 
@@ -133,13 +139,25 @@ def login_setting(switch, what, value, is_on):
     return True
 
 
-def effects_changed(switch, _property):
+def animations_changed(switch, _property):
+    """Saves the choice and has the window manager (KWin) apply it straight away."""
+    marker = os.path.join(CONF, "no-animations")
+    if switch.get_active():
+        if os.path.exists(marker):
+            os.remove(marker)
+    else:
+        os.makedirs(CONF, exist_ok=True)
+        open(marker, "w").close()
+    subprocess.Popen(["/usr/libexec/mydistro/effects", "reload"])
+
+
+def effects_changed(switch, _property, animations=None):
+    if animations is not None:
+        animations.set_sensitive(not switch.get_active())
     marker = os.path.join(CONF, "reduce-effects")
     if switch.get_active():
         os.makedirs(CONF, exist_ok=True)
         open(marker, "w").close()
-        subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "picom"])
-    else:
-        if os.path.exists(marker):
-            os.remove(marker)
-        subprocess.Popen(["/usr/libexec/mydistro/effects"], start_new_session=True)
+    elif os.path.exists(marker):
+        os.remove(marker)
+    subprocess.Popen(["/usr/libexec/mydistro/effects", "reload"])

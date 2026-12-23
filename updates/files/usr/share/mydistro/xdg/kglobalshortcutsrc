@@ -1,0 +1,12 @@
+# Window shortcuts (KWin), the same keys as Zack OS had with xfwm4. Each account's
+# own changes go in ~/.config/kglobalshortcutsrc. Format: keys,default keys,name
+# (several keys are separated by \t). Apps' shortcuts (Super+Space for Spotlight,
+# Ctrl+Alt+T for a terminal, ...) are in xfce4-keyboard-shortcuts.xml.
+[kwin]
+Window Maximize=Meta+Up\tMeta+PgUp,Meta+PgUp,Maximize Window
+Window Minimize=Meta+Down\tMeta+PgDown,Meta+PgDown,Minimize Window
+Window Quick Tile Top=none,Meta+Up,Quick Tile Window to the Top
+Window Quick Tile Bottom=none,Meta+Down,Quick Tile Window to the Bottom
+Window Operations Menu=Alt+Space\tAlt+F3,Alt+F3,Window Menu
+Overview=none,Meta+W,Toggle Overview
+Grid View=none,Meta+G,Toggle Grid View

@@ -22,7 +22,7 @@ gi.require_version("GdkX11", "3.0")
 from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, Pango  # noqa: E402
 
 GLib.set_prgname("zackos-spotlight")
-Gdk.set_program_class("Zackos-spotlight")       # picom gives this class frosted glass
+Gdk.set_program_class("Zackos-spotlight")       # window-helper asks KWin for frosted glass for this class
 
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "mydistro")
 WEB = "https://www.google.com/search?q="

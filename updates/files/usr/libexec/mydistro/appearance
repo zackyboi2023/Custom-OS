@@ -23,7 +23,8 @@ LOOK_VERSION = 5
 RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "zackos-widgets")   # old conky cards
 
 MODES = {
-    # gtk: apps' look; wm: window title bars (Mac-style, /usr/share/themes/ZackOS-*/xfwm4);
+    # gtk: apps' look; wm: window title bars (Mac-style: /usr/share/aurorae/themes/ZackOS-* for
+    # KWin, and /usr/share/themes/ZackOS-*/xfwm4 if KWin can't run);
     # plain: Arc, used if the Zack OS theme can't load
     "light": dict(gtk="ZackOS-Light", wm="ZackOS-Light", plain="Arc", icons="Papirus", scheme="default",
                   wallpaper="/usr/share/backgrounds/mydistro/zackos-light.jpg",
@@ -117,7 +118,22 @@ def gtk_theme(look):
     return look["plain"]
 
 
+def kwin_title_bars(look):
+    """The window manager's (KWin's) title bars, /usr/share/aurorae/themes/ZackOS-*;
+    KWin redraws them straight away."""
+    if not os.path.isdir(f"/usr/share/aurorae/themes/{look['wm']}"):
+        return
+    try:
+        subprocess.run(["kwriteconfig6", "--file", "kwinrc", "--group", "org.kde.kdecoration2",
+                        "--key", "theme", f"__aurorae__svg__{look['wm']}"], capture_output=True)
+        subprocess.run(["dbus-send", "--session", "--type=method_call", "--dest=org.kde.KWin", "/KWin",
+                        "org.kde.KWin.reconfigure"], capture_output=True)
+    except OSError:
+        pass
+
+
 def wm_theme(look):
+    """xfwm4's title bars: only used if KWin can't run."""
     if os.path.exists(f"/usr/share/themes/{look['wm']}/xfwm4/themerc"):
         return look["wm"]
     return look["plain"]
@@ -176,6 +192,7 @@ def apply(mode, restart=True):
     xfconf("xsettings", "/Net/ThemeName", "string", gtk)
     xfconf("xsettings", "/Net/IconThemeName", "string", look["icons"])
     xfconf("xfwm4", "/general/theme", "string", wm_theme(look))
+    kwin_title_bars(look)
     gtk4_look(look)
     for key, value in (("color-scheme", look["scheme"]), ("gtk-theme", gtk), ("icon-theme", look["icons"])):
         subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value], capture_output=True)
@@ -251,6 +268,7 @@ def sign_in():
     gtk = gtk_theme(look)
     xfconf("xsettings", "/Net/ThemeName", "string", gtk)
     xfconf("xfwm4", "/general/theme", "string", wm_theme(look))
+    kwin_title_bars(look)
     gtk4_look(look)
     subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtk], capture_output=True)
     time.sleep(2)       # let the desktop draw first

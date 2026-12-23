@@ -8,8 +8,8 @@
 
 Follows Light and Dark by itself. To change a colour, edit LIGHT or DARK; to change
 a sidebar icon, edit CHIPS; the sidebar's groups are GROUPS. The glass blur and the
-window's rounded corners come from picom (/usr/share/mydistro/picom.conf, the
-mydistro-control-panel rule).
+window's shadow come from KWin, asked for by /usr/libexec/mydistro/window-helper (its
+GLASS list); the rounded corners are drawn here (border-radius below, the same as there).
 """
 import os
 import pwd
@@ -66,6 +66,9 @@ CSS = """
 .cp-window, .cp-window.csd, .cp-window.solid-csd {
     background-color: {window}; color: {text}; font-family: {font};
 }
+/* Rounded corners: GTK draws them (KWin puts the frosted glass and the shadow behind,
+   through /usr/libexec/mydistro/window-helper, which knows these radii) */
+.cp-window { border-radius: 22px; }
 .cp-window decoration { border-radius: 22px; box-shadow: none; margin: 0; border: none; }
 .cp-no-titlebar { min-height: 0; padding: 0; margin: 0; background: none; border: none; box-shadow: none; }
 .cp-window label { color: {text}; text-shadow: none; }
@@ -191,8 +194,9 @@ button.cp-nav:disabled image { color: {off}; }
 .cp-window scrollbar { background-color: transparent; border: none; }
 
 /* Pop-ups (dialogs) in the same glass, with a red close light and a title */
+.cp-window.cp-dialog { border-radius: 16px; }
 .cp-dialog decoration { border-radius: 16px; box-shadow: none; margin: 0; border: none; }
-.cp-dialog-bar { min-height: 38px; padding: 0 12px; background-color: {window};
+.cp-dialog-bar { min-height: 38px; padding: 0 12px; background-color: {window}; border-radius: 16px 16px 0 0;
     border-radius: 16px 16px 0 0; }
 .cp-window button.suggested-action:disabled { opacity: 0.45; }
 .cp-dialog filechooser actionbar, .cp-dialog filechooser actionbar > revealer > box,

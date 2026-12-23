@@ -1,1 +1,1 @@
-Control Center, system information in the top bar, Chromium and LibreOffice on the dock, profile pictures, PIN sign-in
+Zack OS now uses KWin: Mac title bars, spring and genie animations, frosted glass

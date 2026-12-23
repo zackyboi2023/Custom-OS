@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Window helper
+Comment=Minimised windows on the dock, frosted glass and shadows
+Exec=/usr/libexec/mydistro/window-helper
+NoDisplay=true
+OnlyShowIn=XFCE;

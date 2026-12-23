@@ -72,6 +72,10 @@ if [ -x /usr/bin/chromium ]; then
     done
 fi
 
+# The window manager is KWin from 0.5.3 (title bars, animations, frosted glass):
+# it, and /usr/libexec/mydistro/window-helper (minimised windows on the dock), start
+# with the next sign-in. Until then the desktop carries on as it was.
+
 # Settings defaults kept in dconf (like the dock's) only apply once compiled
 if command -v dconf >/dev/null; then
     dconf update || true

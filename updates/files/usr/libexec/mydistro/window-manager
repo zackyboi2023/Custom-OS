@@ -1,0 +1,13 @@
+#!/bin/sh
+# Zack OS's window manager, started by the desktop session (xfce4-session.xml):
+# KWin, which draws the Mac-style title bars, the animations and the frosted glass.
+# If KWin isn't there, or stops within a few seconds of starting (it can't run on this
+# computer), xfwm4 takes over: windows still work, just plainer.
+if command -v kwin_x11 >/dev/null 2>&1; then
+    started=$(date +%s)
+    kwin_x11 "$@"
+    # KWin restarts itself after a crash, and stops when another window manager
+    # replaces it: only a quick stop means it can't run here.
+    [ $(( $(date +%s) - started )) -lt 15 ] || exit 0
+fi
+exec xfwm4 "$@"

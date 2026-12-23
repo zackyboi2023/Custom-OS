@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Zack OS Light
+Comment=Mac-style title bars for Zack OS (drawn by themes/make-window-theme.py)
+X-KDE-PluginInfo-Name=ZackOS-Light
+X-KDE-PluginInfo-Author=Zack OS
+X-KDE-PluginInfo-Version=1.0
+X-KDE-PluginInfo-License=GPL
+X-KDE-ServiceTypes=KWin/Decoration

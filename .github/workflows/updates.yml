@@ -86,7 +86,7 @@ jobs:
             lsinitramfs /boot/initrd.img-* > /tmp/startup-files
             grep "themes/mydistro/logo.png" /tmp/startup-files
             grep "plymouth/script.so" /tmp/startup-files
-            PYTHONPYCACHEPREFIX=/tmp python3 -m py_compile /usr/share/mydistro/control-panel/*.py /usr/libexec/mydistro/update-worker /usr/libexec/mydistro/desktop-shortcuts /usr/libexec/mydistro/restore-points
+            PYTHONPYCACHEPREFIX=/tmp python3 -m py_compile /usr/share/mydistro/control-panel/*.py /usr/libexec/mydistro/update-worker /usr/libexec/mydistro/desktop-shortcuts /usr/libexec/mydistro/restore-points /usr/libexec/mydistro/window-helper /usr/libexec/mydistro/appearance
           '
 
       - name: Sign

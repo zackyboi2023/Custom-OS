@@ -33,7 +33,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-GLib.set_prgname("mydistro-control-center")      # picom gives this window its glass
+GLib.set_prgname("mydistro-control-center")      # window-helper asks KWin for this window's glass
 CONF = GLib.get_user_config_dir()
 NIGHT_ON = os.path.join(CONF, "mydistro", "night-light")
 SOFT_BRIGHTNESS = os.path.join(CONF, "mydistro", "brightness")

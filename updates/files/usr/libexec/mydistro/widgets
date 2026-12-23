@@ -49,13 +49,13 @@ sys.path.insert(0, "/usr/share/mydistro")
 import widget_layout as layout  # noqa: E402  (where the widgets go: shared with Control Panel)
 
 GLib.set_prgname("zackos-widgets")
-Gdk.set_program_class("Zackos-widgets")     # picom gives this class frosted glass
+Gdk.set_program_class("Zackos-widgets")     # window-helper asks KWin for frosted glass for this class
 
 HOME = os.path.expanduser("~")
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or f"{HOME}/.config", "mydistro")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or f"{HOME}/.cache", "zackos")
 FONT = "Noto Sans"
-RADIUS = 22                 # card corners; keep in step with picom.conf
+RADIUS = 22                 # card corners; keep in step with GLASS in window-helper
 WIDTH = 360                 # the column of cards
 GAP = 12
 
@@ -301,7 +301,7 @@ class Card(Gtk.Window):
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
         cr.scale(self.zoom, self.zoom)
-        # Corners stay RADIUS on screen at any zoom, to match picom's rounding
+        # Corners stay RADIUS on screen at any zoom, to match the glass behind (window-helper)
         rounded(cr, 0.5, 0.5, self.width - 1, self.height - 1, RADIUS / self.zoom)
         cr.set_source_rgba(*THEME["fill"])
         cr.fill_preserve()

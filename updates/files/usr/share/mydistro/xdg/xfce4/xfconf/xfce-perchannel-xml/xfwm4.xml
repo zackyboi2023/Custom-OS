@@ -2,12 +2,13 @@
 <channel name="xfwm4" version="1.0">
   <property name="general" type="empty">
     <property name="theme" type="string" value="ZackOS-Light"/>
-    <!-- Glass effects come from picom instead (/usr/libexec/mydistro/effects) -->
-    <property name="use_compositing" type="bool" value="false"/>
+    <!-- xfwm4 only runs if KWin can't (/usr/libexec/mydistro/window-manager); its own
+         compositing then gives windows shadows -->
+    <property name="use_compositing" type="bool" value="true"/>
     <property name="button_layout" type="string" value="CHM|"/>
     <property name="title_alignment" type="string" value="center"/>
     <property name="title_font" type="string" value="Inter Semi-Bold 10"/>
-    <property name="workspace_count" type="int" value="2"/>
+    <property name="workspace_count" type="int" value="1"/>
     <property name="tile_on_move" type="bool" value="true"/>
     <property name="snap_to_windows" type="bool" value="true"/>
     <property name="cycle_minimized" type="bool" value="true"/>

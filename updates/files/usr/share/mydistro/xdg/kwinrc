@@ -1,0 +1,46 @@
+# KWin, Zack OS's window manager: Zack OS's defaults. Each account's own changes go
+# in ~/.config/kwinrc. Title bars: /usr/share/aurorae/themes/ZackOS-Light and -Dark
+# (Light/Dark in Control Panel switches them); opening and closing animations:
+# /usr/share/kwin/effects/zackos_windows; frosted glass and the genie's target:
+# /usr/libexec/mydistro/window-helper.
+[Compositing]
+Enabled=true
+Backend=OpenGL
+OpenGLIsUnsafe=false
+
+[Desktops]
+Number=1
+Rows=1
+
+[Plugins]
+zackos_windowsEnabled=true
+scaleEnabled=false
+fadeEnabled=false
+magiclampEnabled=true
+squashEnabled=false
+blurEnabled=true
+contrastEnabled=true
+overviewEnabled=false
+
+[Effect-blur]
+BlurStrength=9
+NoiseStrength=0
+
+[org.kde.kdecoration2]
+library=org.kde.kwin.aurorae
+theme=__aurorae__svg__ZackOS-Light
+ButtonsOnLeft=XIA
+ButtonsOnRight=
+BorderSize=None
+BorderSizeAuto=false
+ShowToolTips=false
+
+[Windows]
+BorderlessMaximizedWindows=false
+FocusPolicy=ClickToFocus
+
+[ElectricBorders]
+TopLeft=None
+TopRight=None
+BottomLeft=None
+BottomRight=None

@@ -28,7 +28,9 @@ Depends: unattended-upgrades,
  xsct,
  flatpak,
  gnome-software-plugin-flatpak,
- picom,
+ kwin-x11,
+ kwin-common,
+ libkf6config-bin,
  xfce4-genmon-plugin,
  gnome-calendar,
  xdg-utils,
@@ -37,6 +39,7 @@ Depends: unattended-upgrades,
  chromium,
  dconf-cli,
  x11-utils,
+ python3-xlib,
  x11-xserver-utils,
  xdg-user-dirs,
  scrot,
@@ -63,6 +66,10 @@ Depends: unattended-upgrades,
  accountsservice,
  openssl,
  systemd-zram-generator
+# KWin (the window manager) recommends the whole KDE Plasma desktop, which Zack OS
+# doesn't use and which would be a very big download. Saying this package provides it
+# stops that, in updates and when building the ISO.
+Provides: plasma-desktop (= 4:99)
 Whats-New: @NOTES@
 Description: MyDistro desktop, branding and update settings
  To put a new app on every device, add it to Depends above and release.

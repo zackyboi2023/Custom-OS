@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Draws the Zack OS window title bars (the xfwm4 part of the ZackOS-Light and
-ZackOS-Dark themes): Mac-style red / yellow / green buttons on the left, a centred
-title, and a bar the same colour as the app below it.
+"""Draws the Zack OS window title bars: Mac-style red / yellow / green buttons on the
+left, a centred title, and a bar the same colour as the app below it.
 
-Run it after changing a colour or size here; it writes the images into
-updates/files/usr/share/themes/ZackOS-*/xfwm4/. Needs Pillow (pip install pillow).
-The rounded window corners and shadows come from picom, not these images.
+Zack OS's window manager is KWin, so the title bars are KWin (Aurorae) themes, in
+updates/files/usr/share/aurorae/themes/ZackOS-Light and ZackOS-Dark, with rounded top
+corners and a soft shadow. The same look is also drawn for xfwm4 (the window manager
+Zack OS falls back to if KWin can't start), in usr/share/themes/ZackOS-*/xfwm4.
+
+Run it after changing a colour or size here. Needs Pillow (pip install pillow).
 """
+import base64
+import io
 import os
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 THEMES = os.path.join(HERE, "..", "updates", "files", "usr", "share", "themes")
+AURORAE = os.path.join(HERE, "..", "updates", "files", "usr", "share", "aurorae", "themes")
 
 HEIGHT = 30          # title bar height
 BUTTON = 20          # width of each button's image (the circle sits in the middle)
@@ -118,6 +123,193 @@ shadow_opacity=0
     print("made", folder)
 
 
+# ----- KWin (Aurorae) -----
+RADIUS = 10          # the window's top corners
+PAD = dict(left=34, right=34, top=26, bottom=42)    # room around the window for its shadow
+SHADOW = dict(blur=15, drop=9, active=0.34, inactive=0.17)
+
+
+def png(image):
+    data = io.BytesIO()
+    image.save(data, "png")
+    return "data:image/png;base64," + base64.b64encode(data.getvalue()).decode()
+
+
+def frame_pieces(c, state):
+    """A model window with its shadow, cut into the nine pieces KWin stretches around
+    every window: corners stay as they are, the edges stretch."""
+    bar_colour = c["bar"] if state == "active" else c["bar_idle"]
+    left, right, top, bottom = PAD["left"] + RADIUS, PAD["right"] + RADIUS, PAD["top"] + HEIGHT, PAD["bottom"] + RADIUS
+    w, h = left + right + 40, top + bottom + 40
+    x0, y0, x1, y1 = PAD["left"], PAD["top"], w - PAD["right"], h - PAD["bottom"]   # the window itself
+
+    def shape(draw, fill, box=(x0, y0, x1, y1)):
+        """Rounded at the top, square at the bottom (apps draw right to their corners)."""
+        a, b, cc, d = box
+        draw.rounded_rectangle([a, b, cc - 1, d - 1], RADIUS, fill=fill)
+        draw.rectangle([a, b + RADIUS, cc - 1, d - 1], fill=fill)
+
+    # Shadow: the window's shape, blurred and dropped a little, never inside the window
+    k = 4
+    shadow = Image.new("L", (w, h), 0)
+    shape(ImageDraw.Draw(shadow), round(255 * SHADOW[state]),
+          (x0 + 2, y0 + SHADOW["drop"], x1 - 2, y1 + SHADOW["drop"] // 2))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(SHADOW["blur"]))
+    inside = Image.new("L", (w * k, h * k), 0)
+    shape(ImageDraw.Draw(inside), 255, (x0 * k, y0 * k, x1 * k, y1 * k))
+    inside = inside.resize((w, h), Image.LANCZOS)
+    alpha = ImageChops.subtract(shadow, inside)
+    image = Image.merge("RGBA", (*Image.new("RGB", (w, h), (0, 0, 0)).split(), alpha))
+
+    # The window: title bar (rounded top, thin line under it), thin edges, see-through middle
+    win = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
+    edge_colour = rgb(c["edge_line"], 150)
+    d = ImageDraw.Draw(win)
+    d.rounded_rectangle([(x0 - EDGE) * k, (y0 - EDGE) * k, (x1 + EDGE) * k - 1, (y0 + HEIGHT + RADIUS) * k],
+                        (RADIUS + EDGE) * k, fill=edge_colour)
+    d.rounded_rectangle([x0 * k, y0 * k, x1 * k - 1, (y0 + HEIGHT + RADIUS) * k], RADIUS * k, fill=rgb(bar_colour))
+    d.rectangle([(x0 - EDGE) * k, (y0 + HEIGHT - 1) * k, (x1 + EDGE) * k - 1, (y0 + HEIGHT + RADIUS + 2) * k],
+                fill=(0, 0, 0, 0))
+    d.rectangle([x0 * k, (y0 + HEIGHT - 1) * k, x1 * k - 1, (y0 + HEIGHT) * k - 1], fill=rgb(c["line"]))
+    edge = rgb(c["edge_line"])     # a hairline just outside the app, on the sides and bottom
+    d.rectangle([(x0 - EDGE) * k, (y0 + RADIUS) * k, x0 * k - 1, (y1 + EDGE) * k - 1], fill=edge)
+    d.rectangle([x1 * k, (y0 + RADIUS) * k, (x1 + EDGE) * k - 1, (y1 + EDGE) * k - 1], fill=edge)
+    d.rectangle([(x0 - EDGE) * k, y1 * k, (x1 + EDGE) * k - 1, (y1 + EDGE) * k - 1], fill=edge)
+    image.alpha_composite(win.resize((w, h), Image.LANCZOS))
+
+    cuts_x = {"left": (0, left), "": (left, left + 8), "right": (w - right, w)}
+    cuts_y = {"top": (0, top), "": (top, top + 8), "bottom": (h - bottom, h)}
+    pieces = {}
+    for ny, (ya, yb) in cuts_y.items():
+        for nx, (xa, xb) in cuts_x.items():
+            name = (ny + nx) or "center"
+            piece = image.crop((xa, ya, xb, yb))
+            if name == "center":
+                piece = Image.new("RGBA", piece.size, (0, 0, 0, 0))
+            pieces[name] = piece
+    return pieces
+
+
+def maximized_pieces(c, state):
+    """Filling the screen: a plain bar, no corners, edges or shadow."""
+    bar_colour = c["bar"] if state == "active" else c["bar_idle"]
+    top = bar(8, bar_colour, c["line"])
+    clear = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
+    pieces = {name: clear for name in ("left", "center", "right", "bottomleft", "bottom", "bottomright")}
+    pieces.update(top=top, topleft=top.crop((0, 0, 1, HEIGHT)), topright=top.crop((0, 0, 1, HEIGHT)))
+    return pieces
+
+
+def frame_svg(groups):
+    """groups: {prefix: pieces}. Each piece becomes an image with the id KWin looks for."""
+    parts, y, width = [], 0, 0
+    for prefix, pieces in groups.items():
+        x, row = 0, 0
+        for name, piece in pieces.items():
+            pw, ph = piece.size
+            parts.append(f'<image id="{prefix}-{name}" x="{x}" y="{y}" width="{pw}" height="{ph}" '
+                         f'preserveAspectRatio="none" xlink:href="{png(piece)}"/>')
+            x += pw + 2
+            row = max(row, ph)
+        width = max(width, x)
+        y += row + 2
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+            f'width="{width}" height="{y}" viewBox="0 0 {width} {y}">\n' + "\n".join(parts) + "\n</svg>\n")
+
+
+def button_svg(name, c):
+    """One traffic light in every state KWin asks for, drawn as shapes so it stays sharp."""
+    colour = LIGHTS["maximize" if name == "restore" else "hide" if name == "minimize" else name]
+    cx, cy, r, s = BUTTON / 2, HEIGHT / 2, CIRCLE / 2, CIRCLE / 2 * 0.45
+    glyph_lines = {
+        "close": [(cx - s, cy - s, cx + s, cy + s), (cx - s, cy + s, cx + s, cy - s)],
+        "minimize": [(cx - s * 1.15, cy, cx + s * 1.15, cy)],
+        "maximize": [(cx - s * 1.15, cy, cx + s * 1.15, cy), (cx, cy - s * 1.15, cx, cy + s * 1.15)],
+    }["maximize" if name == "restore" else name]
+
+    def state(prefix, fill, glyph, x):
+        out = [f'<g id="{prefix}-center">',
+               f'<rect x="{x}" y="0" width="{BUTTON}" height="{HEIGHT}" fill="none"/>',
+               f'<circle cx="{x + cx}" cy="{cy}" r="{r - 0.25}" fill="{fill}" stroke="{darker(fill, 0.12)}" stroke-width="0.6"/>']
+        if glyph:
+            for xa, ya, xb, yb in glyph_lines:
+                out.append(f'<line x1="{x + xa}" y1="{ya}" x2="{x + xb}" y2="{yb}" stroke="#000000" '
+                           f'stroke-opacity="0.55" stroke-width="1.3" stroke-linecap="round"/>')
+        return "\n".join(out) + "\n</g>"
+    states = [("active", colour, False), ("hover", colour, True), ("pressed", darker(colour), True),
+              ("inactive", c["idle_light"], False), ("hover-inactive", colour, True),
+              ("pressed-inactive", darker(colour), True), ("deactivated", c["idle_light"], False),
+              ("deactivated-inactive", c["idle_light"], False)]
+    body = "\n".join(state(p, f, g, i * (BUTTON + 2)) for i, (p, f, g) in enumerate(states))
+    width = len(states) * (BUTTON + 2)
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{HEIGHT}" '
+            f'viewBox="0 0 {width} {HEIGHT}">\n{body}\n</svg>\n')
+
+
+def make_kwin(mode, c):
+    name = f"ZackOS-{mode}"
+    folder = os.path.join(AURORAE, name)
+    os.makedirs(folder, exist_ok=True)
+    groups = {"decoration": frame_pieces(c, "active"), "decoration-inactive": frame_pieces(c, "inactive"),
+              "decoration-maximized": maximized_pieces(c, "active"),
+              "decoration-maximized-inactive": maximized_pieces(c, "inactive")}
+    with open(os.path.join(folder, "decoration.svg"), "w") as f:
+        f.write(frame_svg(groups))
+    for button in ("close", "minimize", "maximize", "restore"):
+        with open(os.path.join(folder, f"{button}.svg"), "w") as f:
+            f.write(button_svg(button, c))
+    with open(os.path.join(folder, "metadata.desktop"), "w") as f:
+        f.write(f"""[Desktop Entry]
+Name=Zack OS {mode}
+Comment=Mac-style title bars for Zack OS (drawn by themes/make-window-theme.py)
+X-KDE-PluginInfo-Name={name}
+X-KDE-PluginInfo-Author=Zack OS
+X-KDE-PluginInfo-Version=1.0
+X-KDE-PluginInfo-License=GPL
+X-KDE-ServiceTypes=KWin/Decoration
+""")
+    with open(os.path.join(folder, f"{name}rc"), "w") as f:
+        f.write(f"""# Zack OS {mode} title bars for KWin, drawn by themes/make-window-theme.py
+[General]
+ActiveTextColor={','.join(str(v) for v in rgb(c['text'])[:3])}
+InactiveTextColor={','.join(str(v) for v in rgb(c['text_idle'])[:3])}
+TitleAlignment=Center
+TitleVerticalAlignment=Center
+UseTextShadow=false
+Animation=150
+
+[Layout]
+BorderLeft=0
+BorderRight=0
+BorderBottom=0
+TitleEdgeTop=0
+TitleEdgeBottom=0
+TitleEdgeLeft=8
+TitleEdgeRight=8
+TitleBorderLeft=6
+TitleBorderRight=6
+TitleHeight={HEIGHT}
+ButtonWidth={BUTTON}
+ButtonHeight={HEIGHT}
+ButtonSpacing=0
+ButtonMarginTop=0
+ExplicitButtonSpacer=8
+PaddingLeft={PAD['left']}
+PaddingRight={PAD['right']}
+PaddingTop={PAD['top']}
+PaddingBottom={PAD['bottom']}
+TitleEdgeTopMaximized=0
+TitleEdgeBottomMaximized=0
+TitleEdgeLeftMaximized=8
+TitleEdgeRightMaximized=8
+ButtonMarginTopMaximized=0
+""")
+    print("made", folder)
+
+
 if __name__ == "__main__":
     for mode, colours in MODES.items():
         make(mode, colours)
+        make_kwin(mode, colours)

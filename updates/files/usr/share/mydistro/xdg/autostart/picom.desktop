@@ -1,5 +1,5 @@
 [Desktop Entry]
-# /usr/libexec/mydistro/effects starts picom with Zack OS's settings instead
+# picom isn't used any more (KWin draws Zack OS's effects), so it doesn't start
 Type=Application
 Name=picom
 Exec=true

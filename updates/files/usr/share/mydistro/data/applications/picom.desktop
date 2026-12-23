@@ -1,6 +1,6 @@
 [Desktop Entry]
-# Zack OS runs picom itself (desktop widgets and glass effects), so it
-# doesn't need its own entry in the app menu.
+# picom isn't used any more (KWin draws Zack OS's effects), so it has no
+# entry in the app menu.
 Type=Application
 Name=picom
 Exec=true

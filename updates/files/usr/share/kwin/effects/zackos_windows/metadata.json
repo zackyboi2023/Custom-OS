@@ -1,0 +1,20 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Zack OS"
+            }
+        ],
+        "Category": "Window Open/Close Animation",
+        "Description": "Mac-style (Tahoe) opening and closing: windows spring open and shrink away",
+        "EnabledByDefault": true,
+        "Id": "zackos_windows",
+        "License": "GPL",
+        "Name": "Zack OS window animations",
+        "Version": "1.0"
+    },
+    "X-KDE-Ordering": 60,
+    "X-KWin-Exclusive-Category": "toplevel-open-close-animation",
+    "X-Plasma-API": "javascript"
+}

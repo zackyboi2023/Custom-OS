@@ -1,16 +1,40 @@
 #!/bin/sh
-# Glass effects (blur and rounded corners) with picom, started at sign-in.
-# With "Reduce effects" on (Control Panel > Personalisation), Xfce's simpler
-# built-in effects are used instead, which is lighter on older computers.
-off="${XDG_CONFIG_HOME:-$HOME/.config}/mydistro/reduce-effects"
-simple() { xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s true; }
+# Zack OS's visual effects. KWin (the window manager) draws them:
+#   frosted glass   KWin's blur, behind the windows /usr/libexec/mydistro/window-helper
+#                   asks for (the top bar, menus' hover labels, Control Panel, ...)
+#   animations      opening and closing (/usr/share/kwin/effects/zackos_windows) and
+#                   minimising into the dock (KWin's Magic Lamp)
+# Control Panel > Personalisation has two switches for them:
+#   Animations       off: ~/.config/mydistro/no-animations
+#   Reduce effects   on:  ~/.config/mydistro/reduce-effects (no glass, no animations)
+#   effects          at sign-in (mydistro-effects.desktop): makes sure KWin is the
+#                    window manager, then applies the switches
+#   effects reload   applies a change to the switches straight away
+conf="${XDG_CONFIG_HOME:-$HOME/.config}"
+still="$conf/mydistro/no-animations"
+plain="$conf/mydistro/reduce-effects"
 
-[ -e "$off" ] && { simple; exit 0; }
-xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s false
-picom --config /usr/share/mydistro/picom.conf
-[ -e "$off" ] && { simple; exit 0; }      # turned off while running
-# The graphics driver can't do it: try without the graphics card. That way can't
-# do the dual_kawase blur, so use a gaussian blur to keep the frosted glass.
-picom --config /usr/share/mydistro/picom.conf --backend xrender \
-    --blur-method gaussian --blur-size 15 --blur-deviation 5
-simple
+kwin_running() { pgrep -u "$(id -u)" -x kwin_x11 >/dev/null 2>&1; }
+
+if [ "$1" != reload ] && ! kwin_running && command -v kwin_x11 >/dev/null 2>&1; then
+    # A session saved before Zack OS 0.5.3 starts xfwm4 by itself: swap it for KWin
+    setsid kwin_x11 --replace >/dev/null 2>&1 &
+    sleep 3
+fi
+command -v kwriteconfig6 >/dev/null 2>&1 || exit 0
+
+glass=true; moving=true
+[ -e "$plain" ] && { glass=false; moving=false; }
+[ -e "$still" ] && moving=false
+
+kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled "$glass"
+kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled "$glass"
+if $moving; then
+    kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor --delete
+else
+    kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor 0
+fi
+if kwin_running; then
+    dbus-send --session --type=method_call --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure 2>/dev/null
+fi
+exit 0

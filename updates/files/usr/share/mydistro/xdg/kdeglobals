@@ -1,0 +1,5 @@
+# Zack OS's defaults for KDE apps and KWin: the window title's font (the same as
+# the title bars in xfwm4.xml). Each account's own changes go in ~/.config/kdeglobals.
+[WM]
+activeFont=Inter,10,-1,5,600,0,0,0,0,0,0,0,0,0,0,1,Semi Bold
+inactiveFont=Inter,10,-1,5,600,0,0,0,0,0,0,0,0,0,0,1,Semi Bold

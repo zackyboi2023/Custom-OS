@@ -1,0 +1,610 @@
+#!/usr/bin/python3
+"""The Zack OS window helper: runs for the whole session (started at sign-in).
+
+  window-helper               the helper itself
+  window-helper restore ID    brings minimised window ID back (what its dock icon runs)
+
+1. Minimised windows, like a Mac. A minimised window gets its own dock icon, a small
+   picture of the window with its app's icon in the corner, at the end of the dock
+   next to the Bin (after any open apps that aren't pinned: the dock always adds new
+   icons at the end). Clicking it brings the window back, and the icon goes away
+   again however the window comes back. KWin's genie (Magic Lamp) pours windows into
+   that icon and back out, because this sets each window's _NET_WM_ICON_GEOMETRY to
+   it (the dock sets its own; this puts ours back).
+2. Frosted glass. KWin blurs what's behind a window only where the window asks, so
+   this asks for the windows in GLASS below (by their class or type), with rounded
+   corners to match how they're drawn (_KDE_NET_WM_BLUR_BEHIND_REGION).
+3. Shadows for Zack OS's own windows and menus, which have no title bar for KWin to
+   put a shadow on (_KDE_NET_WM_SHADOW). App windows get theirs from the title bar
+   theme (/usr/share/aurorae/themes/ZackOS-*).
+"""
+import math
+import os
+import subprocess
+import sys
+
+from Xlib import X, Xatom, display
+from Xlib.protocol import event as xevent
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkX11", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GLib, Gio, Gdk, GdkX11, GdkPixbuf  # noqa: E402
+
+RUN = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+HERE = os.path.join(RUN, "zackos-minimised")              # dock icons' launchers and pictures
+DOCK = "net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/"
+ME = os.path.realpath(__file__)
+SKIP = {"zackos-widgets", "mydistro-control-center", "zackos-spotlight", "plank", "xfce4-panel"}
+
+# Frosted glass and shadows: (match, corner radius, glass, shadow). A match is a window
+# class ("class:...", either part of it, capitals don't matter; "/dialog" for only its
+# pop-ups) or type ("type:..."); the first that fits a window is used.
+# The radius is how round the window draws its own corners.
+GLASS = [
+    ("class:Plank", 0, False, False),               # the dock draws its own glass and shadow
+    ("class:Xfce4-panel", 0, True, False),           # the top bar
+    ("class:Wrapper-2.0", 14, True, True),           # the Zack OS menu
+    ("class:Zackos-widgets", 22, True, False),       # keep in step with RADIUS in widgets
+    ("class:Mydistro-control-center", 18, True, True),
+    ("class:Zackos-spotlight", 18, True, True),
+    ("class:Mydistro-control-panel/dialog", 16, True, True),   # its pop-ups
+    ("class:Mydistro-control-panel", 22, True, True),
+    ("class:Xfce4-notifyd", 16, True, True),
+    ("type:notification", 16, True, True),
+    ("type:tooltip", 8, True, True),
+    ("type:popup_menu", 10, False, True),
+    ("type:dropdown_menu", 10, False, True),
+    ("type:combo", 10, False, True),
+]
+SHADOW_BLUR, SHADOW_DROP, SHADOW_DARK = 13, 7, 0.30
+
+
+def restore(xid):
+    """Ask the window manager to bring the window back (like clicking it in a taskbar)."""
+    d = display.Display()
+    root = d.screen().root
+    msg = xevent.ClientMessage(window=d.create_resource_object("window", xid),
+                               client_type=d.intern_atom("_NET_ACTIVE_WINDOW"),
+                               data=(32, [2, X.CurrentTime, 0, 0, 0]))
+    root.send_event(msg, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+    d.flush()
+
+
+def gsetting(key, default):
+    out = subprocess.run(["gsettings", "get", DOCK, key], capture_output=True, text=True).stdout.strip()
+    return out.strip("'") if out else default
+
+
+def rounded_region(w, h, r):
+    """A w x h rectangle with corners of radius r, as rectangles (x, y, w, h) for KWin."""
+    r = max(0, min(r, w // 2, h // 2))
+    if r == 0:
+        return [0, 0, w, h]
+    rows = []
+    for y in range(r):
+        dy = r - y - 0.5
+        inset = int(math.ceil(r - math.sqrt(max(0.0, r * r - dy * dy))))
+        rows.append(inset)
+    out = []
+    y = 0
+    while y < r:                     # merge rows with the same inset
+        inset, start = rows[y], y
+        while y < r and rows[y] == inset:
+            y += 1
+        out += [inset, start, w - 2 * inset, y - start, inset, h - y, w - 2 * inset, y - start]
+    out += [0, r, w, h - 2 * r]
+    return out
+
+
+def blur(values, w, h, radius):
+    """Three box blurs (close to a Gaussian) over a w x h list of numbers."""
+    for _ in range(3):
+        for horizontal in (True, False):
+            out = [0.0] * (w * h)
+            n, m = (w, h) if horizontal else (h, w)
+            for line in range(m):
+                at = (lambda i: line * w + i) if horizontal else (lambda i: i * w + line)
+                total, count = 0.0, 0
+                window = []
+                for i in range(n + radius):
+                    if i < n:
+                        total += values[at(i)]
+                        window.append(values[at(i)])
+                    if len(window) > 2 * radius + 1:
+                        total -= window.pop(0)
+                    j = i - radius
+                    if 0 <= j < n:
+                        out[at(j)] = total / (2 * radius + 1)
+            values = out
+    return values
+
+
+class Window:
+    def __init__(self, xid):
+        self.id = xid
+        self.minimised = False
+        self.uri = None              # its dock icon, while minimised
+        self.shot = None             # latest picture of it
+        self.pictures = 0
+        self.turn = 0                # cancels delayed steps when it changes again
+        self.geometry = None
+
+
+class Helper:
+    def __init__(self):
+        os.makedirs(HERE, exist_ok=True)
+        self.d = display.Display()
+        self.d.set_error_handler(lambda *args: None)     # windows can go at any time
+        self.root = self.d.screen().root
+        self.atoms = {}
+        self.windows = {}            # app windows (for minimising)
+        self.styled = {}             # window id -> (size, radius, glass, shadow) last applied
+        self.shadows = {}            # radius -> shadow pixmaps and paddings
+        self.plank = None
+        self.places = {}             # dock icon -> x
+        self.next_x = None           # where the next minimised window's icon will be
+        self.pitch = 60
+        self.icon = 48
+        self.dock_y = None
+        self.timers = {}
+        self.gdk = Gdk.Display.get_default()
+        self.root.change_attributes(event_mask=X.PropertyChangeMask | X.StructureNotifyMask
+                                    | X.SubstructureNotifyMask)
+        GLib.io_add_watch(self.d.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN, self.x_events)
+        GLib.timeout_add(500, self.x_events)
+        GLib.timeout_add_seconds(2, self.take_shot)
+        self.sync_windows()
+        for child in self.root.query_tree().children:      # menus and the like already open
+            self.style(child.id)
+        Gio.bus_watch_name(Gio.BusType.SESSION, "net.launchpad.plank", Gio.BusNameWatcherFlags.NONE,
+                           self.plank_here, self.plank_gone)
+
+    # ----- X helpers -----
+    def atom(self, name):
+        if name not in self.atoms:
+            self.atoms[name] = self.d.intern_atom(name)
+        return self.atoms[name]
+
+    def prop(self, win, name, kind=X.AnyPropertyType):
+        try:
+            p = win.get_full_property(self.atom(name), kind)
+            return p.value if p else None
+        except Exception:
+            return None
+
+    def xwin(self, xid):
+        return self.d.create_resource_object("window", xid)
+
+    def frame(self, xid):
+        """The window manager's frame around a window (title bar included)."""
+        try:
+            parent = self.xwin(xid).query_tree().parent
+            return parent if parent and parent.id != self.root.id else self.xwin(xid)
+        except Exception:
+            return self.xwin(xid)
+
+    def title(self, xid):
+        w = self.xwin(xid)
+        for name in ("_NET_WM_NAME", "WM_NAME"):
+            v = self.prop(w, name)
+            if v:
+                return v.decode("utf-8", "replace") if isinstance(v, bytes) else str(v)
+        return "Window"
+
+    def hidden(self, xid):
+        state = self.prop(self.xwin(xid), "_NET_WM_STATE", Xatom.ATOM)
+        return state is not None and self.atom("_NET_WM_STATE_HIDDEN") in state
+
+    def types(self, xid):
+        types = self.prop(self.xwin(xid), "_NET_WM_WINDOW_TYPE", Xatom.ATOM)
+        names = set()
+        for t in (types if types is not None else []):
+            try:
+                names.add(self.d.get_atom_name(t).replace("_NET_WM_WINDOW_TYPE_", "").lower())
+            except Exception:
+                pass
+        return names
+
+    def wm_class(self, xid):
+        """Both parts of the window's class, in small letters (apps spell them differently)."""
+        try:
+            return {part.lower() for part in (self.xwin(xid).get_wm_class() or ()) if part}
+        except Exception:
+            return set()
+
+    def wanted(self, xid):
+        """An app window that can be minimised to the dock."""
+        types = self.types(xid)
+        if types and "normal" not in types:
+            return False
+        state = self.prop(self.xwin(xid), "_NET_WM_STATE", Xatom.ATOM)
+        if state is not None and self.atom("_NET_WM_STATE_SKIP_TASKBAR") in state:
+            return False
+        return not (self.wm_class(xid) & SKIP)
+
+    def later(self, ms, key, fn, *args):
+        """Run fn after ms, replacing anything waiting under the same key."""
+        if key in self.timers:
+            GLib.source_remove(self.timers.pop(key))
+
+        def run():
+            self.timers.pop(key, None)
+            fn(*args)
+            self.x_events()
+            return False
+        self.timers[key] = GLib.timeout_add(ms, run)
+
+    # ----- X events -----
+    def x_events(self, *args):
+        try:
+            while self.d.pending_events():
+                self.handle(self.d.next_event())
+            self.d.flush()
+        except Exception as e:
+            print("window-helper:", e, file=sys.stderr)
+        return True
+
+    def handle(self, ev):
+        if ev.type == X.PropertyNotify:
+            name = self.d.get_atom_name(ev.atom)
+            if ev.window.id == self.root.id:
+                if name == "_NET_CLIENT_LIST":
+                    self.sync_windows()
+                elif name == "_NET_ACTIVE_WINDOW":
+                    self.later(300, "shot", self.take_shot)
+            elif ev.window.id in self.windows:
+                win = self.windows[ev.window.id]
+                if name == "_NET_WM_STATE":
+                    self.check(win)
+                elif name == "_NET_WM_ICON_GEOMETRY" and win.geometry:
+                    if list(self.prop(ev.window, name, Xatom.CARDINAL) or []) != win.geometry:
+                        self.set_geometry(win, force=True)     # the dock put its own back
+            if name in ("_NET_WM_WINDOW_TYPE", "WM_CLASS", "_GTK_FRAME_EXTENTS"):
+                self.style(ev.window.id)
+        elif ev.type == X.MapNotify:
+            if ev.window.id != self.root.id:
+                self.style(ev.window.id)          # menus, hover labels and the like
+        elif ev.type == X.ConfigureNotify:
+            if ev.window.id == self.root.id:
+                self.later(500, "layout", self.layout)
+            elif ev.window.id in self.styled:
+                self.style(ev.window.id)          # a new size needs a new glass shape
+        elif ev.type == X.DestroyNotify:
+            self.styled.pop(ev.window.id, None)
+
+    def sync_windows(self):
+        listed = self.prop(self.root, "_NET_CLIENT_LIST", Xatom.WINDOW)
+        listed = set(int(x) for x in listed) if listed is not None else set()
+        for xid in list(self.windows):
+            if xid not in listed:
+                win = self.windows.pop(xid)
+                if win.minimised:
+                    self.drop_icon(win)
+        for xid in listed:
+            if xid not in self.styled:
+                self.style(xid)
+            if xid in self.windows or not self.wanted(xid):
+                continue
+            win = self.windows[xid] = Window(xid)
+            try:
+                self.xwin(xid).change_attributes(event_mask=X.PropertyChangeMask | X.StructureNotifyMask)
+            except Exception:
+                pass
+            self.set_geometry(win)
+            self.check(win)
+
+    # ----- glass and shadows -----
+    def rule(self, xid):
+        cls, types = self.wm_class(xid), self.types(xid)
+        for match, radius, glass, shadow in GLASS:
+            what, _, name = match.partition(":")
+            name, _, kind = name.partition("/")
+            if what == "class" and name.lower() in cls and (not kind or kind in types):
+                return radius, glass, shadow
+            if what == "type" and name in types:
+                return radius, glass, shadow
+        return None
+
+    def style(self, xid):
+        """Ask KWin for glass and a shadow on this window, if GLASS says so."""
+        rule = self.rule(xid)
+        if rule is None:
+            return
+        radius, glass, shadow = rule
+        w = self.xwin(xid)
+        try:
+            if w.id not in self.styled:
+                w.change_attributes(event_mask=X.PropertyChangeMask | X.StructureNotifyMask)
+            geo = w.get_geometry()
+        except Exception:
+            return
+        # Apps that draw their own shadow say how much of the window it takes
+        left, right, top, bottom = (list(self.prop(w, "_GTK_FRAME_EXTENTS", Xatom.CARDINAL) or []) + [0] * 4)[:4]
+        size = (geo.width - left - right, geo.height - top - bottom)
+        key = (size, radius, glass, shadow, left, top)
+        if self.styled.get(xid) == key or size[0] <= 0 or size[1] <= 0:
+            return
+        self.styled[xid] = key
+        if glass:
+            region = rounded_region(size[0], size[1], radius)
+            for i in range(0, len(region), 4):
+                region[i] += left
+                region[i + 1] += top
+            w.change_property(self.atom("_KDE_NET_WM_BLUR_BEHIND_REGION"), Xatom.CARDINAL, 32, region)
+        if shadow and not (left or top):         # GTK draws its own when it has room
+            pixmaps, pads = self.shadow(radius)
+            if pixmaps:
+                w.change_property(self.atom("_KDE_NET_WM_SHADOW"), Xatom.CARDINAL, 32, pixmaps + pads)
+
+    def shadow(self, radius):
+        """The eight pieces of a soft shadow around a window with corners of this
+        radius, as X pixmaps KWin copies (top, top right, right, ... top left), and how
+        far it reaches out (top, right, bottom, left)."""
+        if radius in self.shadows:
+            return self.shadows[radius]
+        spread = 2 * SHADOW_BLUR
+        pad = dict(top=spread - SHADOW_DROP, bottom=spread + SHADOW_DROP, left=spread, right=spread)
+        core = 2 * radius + 4
+        w, h = pad["left"] + core + pad["right"], pad["top"] + core + pad["bottom"]
+        # The window's shape, dropped a little, blurred; nothing under the window itself
+        def shape(dx, dy, inset=0.0):
+            out = [0.0] * (w * h)
+            x0, y0 = pad["left"] + dx + inset, pad["top"] + dy + inset
+            x1, y1 = x0 + core - 2 * inset, y0 + core - 2 * inset
+            for y in range(h):
+                for x in range(w):
+                    px, py = x + 0.5, y + 0.5
+                    cx = min(max(px, x0 + radius), x1 - radius)
+                    cy = min(max(py, y0 + radius), y1 - radius)
+                    dist = math.hypot(px - cx, py - cy) - radius if radius else max(x0 - px, px - x1, y0 - py, py - y1)
+                    out[y * w + x] = min(1.0, max(0.0, 0.5 - dist))
+            return out
+        dark = blur(shape(0, SHADOW_DROP, 1.0), w, h, max(1, SHADOW_BLUR // 2))
+        inside = shape(0, 0)
+        alpha = [max(0.0, a * SHADOW_DARK - i) for a, i in zip(dark, inside)]
+        cut_x = [0, pad["left"] + radius + 2, pad["left"] + radius + 3, w]
+        cut_y = [0, pad["top"] + radius + 2, pad["top"] + radius + 3, h]
+        cells = {"top": (1, 0), "topright": (2, 0), "right": (2, 1), "bottomright": (2, 2),
+                 "bottom": (1, 2), "bottomleft": (0, 2), "left": (0, 1), "topleft": (0, 0)}
+        pixmaps = []
+        try:
+            for name in ("top", "topright", "right", "bottomright", "bottom", "bottomleft", "left", "topleft"):
+                cx, cy = cells[name]
+                xa, xb, ya, yb = cut_x[cx], cut_x[cx + 1], cut_y[cy], cut_y[cy + 1]
+                pw, ph = xb - xa, yb - ya
+                data = bytearray()
+                for y in range(ya, yb):
+                    for x in range(xa, xb):
+                        a = int(round(alpha[y * w + x] * 255))
+                        data += bytes((0, 0, 0, a))          # black, premultiplied: BGRA
+                pix = self.root.create_pixmap(pw, ph, 32)
+                gc = pix.create_gc()
+                pix.put_image(gc, 0, 0, pw, ph, X.ZPixmap, 32, 0, bytes(data))
+                gc.free()
+                pixmaps.append(pix.id)
+        except Exception as e:
+            print("window-helper: no shadows:", e, file=sys.stderr)
+            pixmaps = []
+        self.shadows[radius] = (pixmaps, [pad["top"], pad["right"], pad["bottom"], pad["left"]])
+        return self.shadows[radius]
+
+    # ----- minimising and restoring -----
+    def check(self, win):
+        hidden = self.hidden(win.id)
+        if hidden and not win.minimised:
+            win.minimised = True
+            win.turn += 1
+            self.add_icon(win)
+        elif not hidden and win.minimised:
+            win.minimised = False
+            win.turn += 1
+            # after the genie has poured it back out
+            self.later(450, f"min{win.id}", self.restored, win, win.turn)
+
+    def restored(self, win, turn):
+        if win.turn == turn:
+            self.drop_icon(win)
+            self.set_geometry(win)
+
+    def add_icon(self, win):
+        if not self.plank:
+            return
+        win.pictures += 1
+        picture = os.path.join(HERE, f"win-{win.id:x}-{win.pictures}.png")
+        self.dock_picture(win, picture)
+        launcher = os.path.join(HERE, f"win-{win.id:x}.desktop")
+        name = " ".join(self.title(win.id).split()) or "Window"
+        with open(launcher, "w") as f:
+            f.write("[Desktop Entry]\nType=Application\n"
+                    f"Name={name}\nComment=Minimised: click to bring it back\n"
+                    f"Exec={sys.executable} {ME} restore {win.id:#x}\nIcon={picture}\n"
+                    "NoDisplay=true\nStartupNotify=false\n")
+        win.uri = "file://" + launcher
+        self.plank_call("Add", GLib.Variant("(s)", (win.uri,)))
+
+    def drop_icon(self, win):
+        if win.uri:
+            self.plank_call("Remove", GLib.Variant("(s)", (win.uri,)))
+            win.uri = None
+        for name in os.listdir(HERE):
+            if name.startswith(f"win-{win.id:x}.") or name.startswith(f"win-{win.id:x}-"):
+                try:
+                    os.remove(os.path.join(HERE, name))
+                except OSError:
+                    pass
+
+    # ----- pictures for the dock -----
+    def take_shot(self):
+        """Keep a recent picture of the window in use: once a window is minimised it
+        can't be photographed any more."""
+        active = self.prop(self.root, "_NET_ACTIVE_WINDOW", Xatom.WINDOW)
+        win = self.windows.get(int(active[0])) if active is not None and len(active) else None
+        if win and not win.minimised:
+            try:
+                GdkX11.X11Display.error_trap_push(self.gdk)
+                gw = GdkX11.X11Window.foreign_new_for_display(self.gdk, self.frame(win.id).id)
+                shot = Gdk.pixbuf_get_from_window(gw, 0, 0, gw.get_width(), gw.get_height()) if gw else None
+                GdkX11.X11Display.error_trap_pop_ignored(self.gdk)
+                if shot:
+                    k = min(1.0, 320 / max(shot.get_width(), shot.get_height()))
+                    win.shot = shot.scale_simple(max(1, int(shot.get_width() * k)),
+                                                 max(1, int(shot.get_height() * k)),
+                                                 GdkPixbuf.InterpType.BILINEAR)
+            except Exception:
+                pass
+        return True
+
+    def app_icon(self, win, size):
+        data = self.prop(self.xwin(win.id), "_NET_WM_ICON", Xatom.CARDINAL)
+        best = None
+        i = 0
+        while data is not None and i + 2 <= len(data):
+            w, h = int(data[i]), int(data[i + 1])
+            if w <= 0 or h <= 0 or i + 2 + w * h > len(data):
+                break
+            if best is None or (best[0] < size and w > best[0]) or (w >= size and w < best[0]):
+                best = (w, h, i + 2)
+            i += 2 + w * h
+        if best:
+            w, h, at = best
+            pixels = bytearray(w * h * 4)
+            for n in range(w * h):
+                argb = int(data[at + n]) & 0xFFFFFFFF
+                pixels[n * 4:n * 4 + 4] = bytes(((argb >> 16) & 255, (argb >> 8) & 255, argb & 255, argb >> 24))
+            icon = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(pixels)), GdkPixbuf.Colorspace.RGB,
+                                                  True, 8, w, h, w * 4)
+            return icon.scale_simple(size, size, GdkPixbuf.InterpType.HYPER)
+        try:
+            gi.require_version("Gtk", "3.0")
+            from gi.repository import Gtk
+            name = (self.xwin(win.id).get_wm_class() or ("application-x-executable",))[0].lower()
+            theme = Gtk.IconTheme.get_default()
+            return theme.load_icon(name if theme.has_icon(name) else "application-x-executable", size, 0)
+        except Exception:
+            return None
+
+    def dock_picture(self, win, path):
+        side = 128
+        canvas = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, side, side)
+        canvas.fill(0)
+        badge = 104
+        if win.shot:
+            w, h = win.shot.get_width(), win.shot.get_height()
+            k = min(116 / w, 116 / h)
+            sw, sh = max(1, int(w * k)), max(1, int(h * k))
+            win.shot.scale_simple(sw, sh, GdkPixbuf.InterpType.HYPER).copy_area(
+                0, 0, sw, sh, canvas, (side - sw) // 2, (side - sh) // 2)
+            badge = 52
+        icon = self.app_icon(win, badge)
+        if icon:
+            x = side - badge if win.shot else (side - badge) // 2
+            icon.composite(canvas, x, x, badge, badge, x, x, 1, 1, GdkPixbuf.InterpType.BILINEAR, 255)
+        canvas.savev(path, "png", [], [])
+
+    # ----- the dock -----
+    def plank_here(self, connection, name, owner):
+        try:
+            self.plank = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SESSION, Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES | Gio.DBusProxyFlags.DO_NOT_AUTO_START,
+                None, "net.launchpad.plank", "/net/launchpad/plank/dock1", "net.launchpad.plank.Items", None)
+        except GLib.Error:
+            self.plank = None
+            return
+        self.plank.connect("g-signal", lambda proxy, sender, signal, args:
+                           signal == "Changed" and self.later(150, "layout", self.layout))
+        # Icons left over from the last session (their windows are long gone)
+        mine = {w.uri for w in self.windows.values() if w.uri}
+        for uri in (self.plank_call("GetPersistentApplications") or ([],))[0]:
+            if uri.startswith("file://" + HERE + "/") and uri not in mine:
+                self.plank_call("Remove", GLib.Variant("(s)", (uri,)))
+        for win in self.windows.values():
+            if win.minimised and not win.uri:
+                self.add_icon(win)
+        self.layout()
+
+    def plank_gone(self, connection, name):
+        self.plank = None
+
+    def plank_call(self, method, args=None):
+        if not self.plank:
+            return None
+        try:
+            return self.plank.call_sync(method, args, Gio.DBusCallFlags.NONE, 1000, None).unpack()
+        except GLib.Error:
+            return None
+
+    def layout(self):
+        """Where the dock's icons are, where a newly minimised window's icon will go, and
+        where on the screen the dock's icons sit."""
+        try:
+            self.icon = int(gsetting("icon-size", "48"))
+        except ValueError:
+            self.icon = 48
+        geo = self.monitor()
+        bottom_padding = self.theme_value("BottomPadding", 2.5)
+        item_padding = self.theme_value("ItemPadding", 2.5)
+        self.dock_y = int(geo.y + geo.height - round(bottom_padding * self.icon / 10) - self.icon // 2)
+        self.places = {}
+        if self.plank:
+            apps = self.plank_call("GetPersistentApplications") or ([],)
+            running = self.plank_call("GetTransientApplications") or ([],)
+            for uri in list(apps[0]) + list(running[0]):
+                place = self.plank_call("GetHoverPosition", GLib.Variant("(s)", (uri,)))
+                if place and place[3]:
+                    self.places[uri] = place[0]
+        xs = sorted(set(self.places.values()))
+        gaps = sorted(b - a for a, b in zip(xs, xs[1:]) if b > a)
+        self.pitch = gaps[len(gaps) // 2] if gaps else round(self.icon * (1 + item_padding / 10))
+        last = xs[-1] if xs else geo.x + geo.width // 2 - self.pitch // 2
+        align = gsetting("alignment", "center")
+        # The dock stays centred, so adding an icon moves everything half an icon left
+        self.next_x = last + (self.pitch // 2 if align == "center" else 0 if align == "end" else self.pitch)
+        for win in list(self.windows.values()):
+            self.set_geometry(win)
+
+    def monitor(self):
+        mon = self.gdk.get_primary_monitor() or self.gdk.get_monitor(0)
+        return mon.get_geometry()
+
+    def theme_value(self, key, default):
+        name = gsetting("theme", "Default")
+        for base in (os.path.expanduser("~/.local/share/plank/themes"), "/usr/share/plank/themes"):
+            try:
+                with open(os.path.join(base, name, "dock.theme")) as f:
+                    for line in f:
+                        if line.startswith(key + "="):
+                            return float(line.split("=", 1)[1])
+            except (OSError, ValueError):
+                continue
+        return default
+
+
+    def place_of(self, win):
+        if win.minimised and win.uri in self.places:
+            return self.places[win.uri]
+        return self.next_x
+
+    def set_geometry(self, win, x=None, force=False):
+        """Where KWin's genie pours this window: its dock icon (or where it will be)."""
+        if x is None:
+            x = self.place_of(win)
+        if x is None or self.dock_y is None:
+            return
+        want = [int(x - self.icon / 2), int(self.dock_y - self.icon / 2), self.icon, self.icon]
+        if want != win.geometry or force:
+            win.geometry = want
+            self.xwin(win.id).change_property(self.atom("_NET_WM_ICON_GEOMETRY"), Xatom.CARDINAL, 32, want)
+
+
+def main():
+    if sys.argv[1:2] == ["restore"] and len(sys.argv) == 3:
+        restore(int(sys.argv[2], 0))
+        return
+    Gdk.init([])
+    Helper()
+    GLib.MainLoop().run()
+
+
+if __name__ == "__main__":
+    main()

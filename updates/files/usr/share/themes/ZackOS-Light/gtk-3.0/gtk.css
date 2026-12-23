@@ -5,8 +5,12 @@
    every open app picks the change up straight away. */
 @import url("resource:///org/gnome/arc-theme/gtk-main.css");
 
-/* Menus: right-click menus, the notification list and the top bar's menus. Their
-   rounded corners and shadow come from picom (/usr/share/mydistro/picom.conf). */
+/* Menus: right-click menus, the notification list and the top bar's menus, rounded
+   with a soft shadow (GTK draws both; KWin, the window manager, doesn't round windows). */
+.csd.popup decoration { border-radius: 10px; box-shadow: 0 8px 22px rgba(15, 31, 61, 0.22), 0 0 0 1px rgba(15, 31, 61, 0.10); }
+window.csd.popup, window.popup.background { background-color: transparent; }
+menu, .menu, .context-menu,
+.csd menu, .csd .menu, .csd .context-menu { border-radius: 10px; }
 menu, .menu, .context-menu,
 .csd menu, .csd .menu, .csd .context-menu {
     background-color: #F7F8FC; color: #14203A;
@@ -25,7 +29,8 @@ menu menuitem:disabled, menu menuitem:disabled label { color: rgba(20, 32, 58, 0
 menu menuitem accelerator { color: rgba(20, 32, 58, 0.55); }
 menu separator, .menu separator, .csd menu separator, .csd .menu separator { background-color: rgba(20, 40, 80, 0.10); margin: 5px 12px; min-height: 1px; }
 
-/* Hover labels (tooltips): small, rounded frosted glass (picom blurs behind them) */
+/* Hover labels (tooltips): small, rounded frosted glass (KWin blurs behind them,
+   asked by /usr/libexec/mydistro/window-helper) */
 tooltip, tooltip.background, .csd tooltip, .csd tooltip.background {
     background-color: rgba(255, 255, 255, 0.55); border: 1px solid rgba(255, 255, 255, 0.70);
     border-radius: 8px; box-shadow: none; text-shadow: none;
@@ -36,7 +41,8 @@ tooltip label { padding: 2px 4px; font-size: 12px; }
 /* ---- Mac look for every app (Zack OS 0.5.1) ---------------------------------
    Rounded buttons and text boxes, blue for selection and switches, and red /
    yellow / green window buttons in apps that draw their own title bar. The
-   window title bars of all other apps are in ../xfwm4 (themes/make-window-theme.py). */
+   window title bars of all other apps are in /usr/share/aurorae/themes (KWin) and ../xfwm4
+   (themes/make-window-theme.py). */
 @define-color accent_color #2F7BFF;
 
 /* Selection, like a Mac's blue */

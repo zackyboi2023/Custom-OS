@@ -38,8 +38,6 @@ PAGES = [
          "preferences-desktop-theme", "xfce4-appearance-settings", "dark light mode colours colors appearance"),
         ("Top bar and dock", "Size, position and what's on them",
          "org.xfce.panel", "xfce4-panel --preferences", "panel clock taskbar dock"),
-        ("Window style", "Title bars and how windows behave",
-         "preferences-system-windows", "xfwm4-settings", "title bar buttons snap"),
         ("Notifications", "Pop-up messages and do not disturb",
          "preferences-desktop-notification", "xfce4-notifyd-config", "alerts popups quiet"),
     ]),

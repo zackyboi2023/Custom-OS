@@ -27,6 +27,7 @@ for s in preinst postinst postrm; do install -m 755 "$s" "$root/DEBIAN/$s"; done
 # The notes go into the package index too, so people can read them before installing.
 NOTES="$(tr '\n' ' ' < whats-new.txt)"
 while IFS= read -r line; do
+    [[ "$line" == \#* ]] && continue          # notes in control, for people only
     line="${line//@VERSION@/$VERSION}"
     printf '%s\n' "${line//@NOTES@/"$NOTES"}"
 done < control > "$root/DEBIAN/control"
